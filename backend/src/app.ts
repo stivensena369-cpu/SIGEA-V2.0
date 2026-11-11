@@ -1,6 +1,11 @@
+// backend/src/app.ts
 import express from 'express';
 import cors from 'cors';
 import { routes } from './routes';
+import activoRoutes from './routes/activo.routes'; // importacion de rutas de activos
+import ambienteRoutes from './routes/ambiente.routes'; // importacion de rutas de ambientes
+import auditoriaRoutes from './routes/auditoria.routes'; // importacion de rutas de auditoria
+import claseFormacionRoutes from './routes/clase_formacion.routes'; // Importa las rutas de clase de formación
 import { errorHandler } from './middlewares/errorHandler';
 
 export const app = express();
@@ -12,6 +17,10 @@ app.use(express.urlencoded({ extended: true }));
 
 // Rutas
 app.use('/api', routes);
+app.use('/api/activos', activoRoutes); // Registra el endpoint base para la entidad activo
+app.use('/api/ambientes', ambienteRoutes); // Registra el endpoint base para la entidad ambiente
+app.use('/api/auditoria', auditoriaRoutes); // Registra el endpoint base para la entidad auditoria
+app.use('/api/clases_formacion', claseFormacionRoutes); // Registra el endpoint base para la entidad clase_formacion
 
 // Health check
 app.get('/health', (_req, res) => {
