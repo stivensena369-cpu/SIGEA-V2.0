@@ -1,6 +1,7 @@
 import React from 'react';
-import { Activo } from '../../types';
-import { QrCode, Printer, X, Tag, Cpu, ShieldCheck } from 'lucide-react';
+import { Activo, etiquetaEstadoActivo, etiquetaTipoActivo } from '../../types';
+import { formatearFechaHora } from '../../utils/format';
+import { QrCode, Printer, X, Tag, ShieldCheck } from 'lucide-react';
 
 interface QRBadgeModalProps {
   activo: Activo | null;
@@ -9,6 +10,12 @@ interface QRBadgeModalProps {
 
 export const QRBadgeModal: React.FC<QRBadgeModalProps> = ({ activo, onClose }) => {
   if (!activo) return null;
+
+  const ambiente = activo.ambiente
+    ? `${activo.ambiente.nombre} (${activo.ambiente.codigo})`
+    : activo.id_ambiente_actual
+      ? `Ambiente #${activo.id_ambiente_actual}`
+      : 'Sin ambiente asignado';
 
   const handlePrint = () => {
     window.print();
@@ -20,7 +27,7 @@ export const QRBadgeModal: React.FC<QRBadgeModalProps> = ({ activo, onClose }) =
         <div className="flex items-center justify-between pb-3 border-b border-slate-100">
           <div className="flex items-center space-x-2 text-brand-900">
             <Tag className="w-5 h-5" />
-            <h3 className="font-bold text-slate-900">Etiqueta Institucional de Activo</h3>
+            <h3 className="font-bold text-slate-900">Ficha Técnica del Activo</h3>
           </div>
           <button
             onClick={onClose}
@@ -30,90 +37,54 @@ export const QRBadgeModal: React.FC<QRBadgeModalProps> = ({ activo, onClose }) =
           </button>
         </div>
 
-        {/* Printable Card Area */}
-        <div id="printable-qr-badge" className="my-5 p-5 bg-slate-50 border-2 border-dashed border-slate-300 rounded-2xl text-center flex flex-col items-center">
-          {/* Header Tag */}
-          <div className="flex items-center justify-between w-full px-2 pb-3 border-b border-slate-200 text-xs">
-            <span className="font-black text-brand-900 tracking-wider">SIGEA • INSTITUTO</span>
+        <div id="printable-qr-badge" className="my-5 p-5 bg-slate-50 border-2 border-dashed border-slate-300 rounded-2xl">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-200 text-xs">
+            <span className="font-black text-brand-900 tracking-wider">SIGEA • INVENTARIO</span>
             <span className="text-[10px] font-bold uppercase bg-amber-100 text-amber-900 px-2 py-0.5 rounded">
-              Inventario Activo
+              {etiquetaEstadoActivo(activo.estado_actual)}
             </span>
           </div>
 
-          {/* SVG QR Code Simulation with visual matrix pattern */}
           <div className="my-4 p-4 bg-white rounded-xl shadow-xs border border-slate-200 flex flex-col items-center">
-            <svg viewBox="0 0 100 100" className="w-36 h-36 text-slate-900 fill-current">
-              {/* Corner 1 */}
-              <rect x="5" y="5" width="30" height="30" rx="4" />
-              <rect x="10" y="10" width="20" height="20" fill="white" />
-              <rect x="15" y="15" width="10" height="10" />
-
-              {/* Corner 2 */}
-              <rect x="65" y="5" width="30" height="30" rx="4" />
-              <rect x="70" y="10" width="20" height="20" fill="white" />
-              <rect x="75" y="15" width="10" height="10" />
-
-              {/* Corner 3 */}
-              <rect x="5" y="65" width="30" height="30" rx="4" />
-              <rect x="10" y="70" width="20" height="20" fill="white" />
-              <rect x="15" y="75" width="10" height="10" />
-
-              {/* Data Blocks Pattern */}
-              <rect x="42" y="10" width="6" height="6" />
-              <rect x="50" y="18" width="6" height="6" />
-              <rect x="42" y="26" width="6" height="6" />
-              
-              <rect x="10" y="42" width="6" height="6" />
-              <rect x="22" y="50" width="6" height="6" />
-              <rect x="30" y="42" width="6" height="6" />
-
-              <rect x="42" y="42" width="16" height="16" rx="2" fill="#13223B" />
-              <rect x="46" y="46" width="8" height="8" fill="#468F7B" />
-
-              <rect x="65" y="42" width="6" height="6" />
-              <rect x="75" y="50" width="6" height="6" />
-              <rect x="85" y="42" width="6" height="6" />
-
-              <rect x="42" y="65" width="6" height="6" />
-              <rect x="50" y="75" width="6" height="6" />
-              <rect x="42" y="85" width="6" height="6" />
-
-              <rect x="65" y="65" width="10" height="10" />
-              <rect x="80" y="80" width="12" height="12" />
-            </svg>
-            <span className="font-mono font-black text-sm text-brand-900 tracking-widest mt-2">
-              {activo.codigo_qr}
+            <div className="w-28 h-28 rounded-xl border-2 border-brand-900/20 bg-white flex items-center justify-center">
+              <QrCode className="w-20 h-20 text-brand-900" strokeWidth={1.25} />
+            </div>
+            <span className="font-mono font-black text-sm text-brand-900 tracking-widest mt-3">
+              {activo.codigo_barras}
             </span>
+            <span className="text-[10px] text-slate-400 mt-1">Código registrado en SIGEA</span>
           </div>
 
-          {/* Details */}
-          <div className="w-full text-left bg-white p-3 rounded-xl border border-slate-200 space-y-1 text-xs">
-            <div className="flex justify-between">
+          <div className="w-full text-left bg-white p-3 rounded-xl border border-slate-200 space-y-1.5 text-xs">
+            <div className="flex justify-between gap-3">
               <span className="text-slate-500 font-medium">Tipo:</span>
-              <span className="font-bold text-slate-800">{activo.tipo}</span>
+              <span className="font-bold text-slate-800">{etiquetaTipoActivo(activo.tipo)}</span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex justify-between gap-3">
               <span className="text-slate-500 font-medium">Marca / Modelo:</span>
-              <span className="font-semibold text-slate-800">{activo.marca}</span>
+              <span className="font-semibold text-slate-800 text-right">
+                {[activo.marca, activo.modelo].filter(Boolean).join(' · ') || 'Sin registrar'}
+              </span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex justify-between gap-3">
               <span className="text-slate-500 font-medium">Serial:</span>
-              <span className="font-mono text-slate-700">{activo.serial}</span>
+              <span className="font-mono text-slate-700 text-right">{activo.serial || 'N/D'}</span>
             </div>
-            {activo.puestoNumero && (
-              <div className="flex justify-between border-t border-slate-100 pt-1">
-                <span className="text-slate-500 font-medium">Puesto Sugerido:</span>
-                <span className="font-bold text-brand-900">Puesto {activo.puestoNumero}</span>
-              </div>
-            )}
+            <div className="flex justify-between gap-3 border-t border-slate-100 pt-1.5">
+              <span className="text-slate-500 font-medium">Ambiente:</span>
+              <span className="font-semibold text-brand-900 text-right">{ambiente}</span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-slate-500 font-medium">Registro:</span>
+              <span className="text-slate-600">{formatearFechaHora(activo.fecha_registro)}</span>
+            </div>
           </div>
         </div>
 
-        {/* Action Buttons */}
-        <div className="flex items-center justify-between pt-2">
+        <div className="flex items-center justify-between pt-2 gap-3">
           <span className="text-[11px] text-slate-400 flex items-center gap-1">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-            Válido para lectura en SIGEA App
+            Datos consultados en PostgreSQL
           </span>
           <div className="flex space-x-2">
             <button
@@ -129,7 +100,7 @@ export const QRBadgeModal: React.FC<QRBadgeModalProps> = ({ activo, onClose }) =
               className="flex items-center space-x-1.5 px-3 py-1.5 text-xs bg-brand-900 hover:bg-brand-800 text-white rounded-lg transition-colors font-semibold shadow-xs"
             >
               <Printer className="w-3.5 h-3.5 text-brand-400" />
-              <span>Imprimir Etiqueta</span>
+              <span>Imprimir Ficha</span>
             </button>
           </div>
         </div>

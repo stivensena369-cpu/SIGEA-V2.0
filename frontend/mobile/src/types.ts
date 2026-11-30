@@ -1,0 +1,169 @@
+// Contratos reales de la API SIGEA para la aplicación móvil.
+// Los campos de fecha se reciben como ISO 8601 desde Express/Prisma.
+
+export type RolUsuario = 'aprendiz' | 'instructor' | 'administrador' | 'desconocido';
+
+export interface Usuario {
+  id_usuario: number;
+  documento: string;
+  nombres: string;
+  apellidos: string;
+  email: string;
+  rol: string;
+  fecha_registro: string;
+  activo: boolean;
+}
+
+export interface ProgramaFormacion {
+  id_programa: number;
+  nombre: string;
+  codigo: string;
+  duracion_horas: number;
+}
+
+export interface UsuarioFicha {
+  id_usuficha: number;
+  codigo: string | null;
+  id_usuario: number;
+  id_ficha: number;
+  usuario: Usuario;
+}
+
+export interface Ficha {
+  id_ficha: number;
+  codigo: string;
+  jornada: string;
+  id_programa: number;
+  id_coordinacion: number;
+  programa_formacion: ProgramaFormacion;
+  usuario_ficha?: UsuarioFicha[];
+}
+
+export interface Ambiente {
+  id_ambiente: number;
+  nombre: string;
+  codigo: string;
+  capacidad: number;
+  tipo: string;
+  tiene_torre: boolean;
+  id_sede: number;
+}
+
+export interface Activo {
+  id_activo: number;
+  codigo_barras: string;
+  tipo: string;
+  marca: string | null;
+  modelo: string | null;
+  serial: string | null;
+  estado_actual: string;
+  fecha_registro: string;
+  fecha_baja: string | null;
+  id_ambiente_actual: number | null;
+}
+
+export interface RegistroUsoActivo {
+  id_registro: number;
+  id_activo: number;
+  estado_inicial: string;
+  estado_final: string;
+  activo: Activo;
+}
+
+export interface ClaseFormacionResumen {
+  id_clase: number;
+  fecha: string;
+  hora_inicio: string;
+  hora_fin: string;
+  estado: string;
+  generada_automaticamente: boolean;
+  id_instructor: number;
+  id_ficha: number;
+  id_ambiente: number;
+  ambiente: Ambiente;
+  ficha: Ficha;
+  usuario: Usuario;
+}
+
+export interface ClaseActiva extends ClaseFormacionResumen {
+  registro_uso: RegistroUso[];
+}
+
+export interface RegistroUso {
+  id_registro: number;
+  fecha_hora_registro: string;
+  fecha_hora_fin: string | null;
+  id_usuario: number;
+  id_clase: number;
+  usuario: Usuario;
+  clase_formacion: ClaseFormacionResumen;
+  registro_uso_activo: RegistroUsoActivo[];
+}
+
+export interface LoginData {
+  accessToken: string;
+  usuario: Usuario;
+}
+
+export interface ApiEnvelope<T> {
+  success: boolean;
+  message?: string;
+  data: T;
+}
+
+export type TipoComponente = 'monitor' | 'teclado' | 'mouse' | 'torre';
+
+export interface ComponentePuesto {
+  tipo: TipoComponente;
+  etiqueta: string;
+  descripcion: string;
+}
+
+/** Normaliza los roles del backend, que siempre llegan en minúsculas. */
+export function normalizarRol(rol?: string | null): RolUsuario {
+  const valor = (rol ?? '').trim().toLowerCase();
+
+  if (valor === 'aprendiz') return 'aprendiz';
+  if (valor === 'instructor') return 'instructor';
+  if (valor === 'administrador' || valor === 'admin') return 'administrador';
+  return 'desconocido';
+}
+
+/** Convierte cualquier variante de tipo de activo en el tipo operativo. */
+export function normalizarTipoComponente(tipo?: string | null): TipoComponente | null {
+  const valor = (tipo ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  if (valor === 'monitor') return 'monitor';
+  if (valor === 'teclado') return 'teclado';
+  if (valor === 'mouse' || valor === 'raton') return 'mouse';
+  if (valor === 'torre' || valor === 'cpu') return 'torre';
+  return null;
+}
+
+export function nombreCompleto(usuario?: Pick<Usuario, 'nombres' | 'apellidos'> | null): string {
+  return [usuario?.nombres, usuario?.apellidos].filter(Boolean).join(' ').trim() || 'Sin nombre';
+}
+
+export function iniciales(usuario?: Pick<Usuario, 'nombres' | 'apellidos'> | null): string {
+  const nombre = usuario?.nombres?.trim().charAt(0) ?? '';
+  const apellido = usuario?.apellidos?.trim().charAt(0) ?? '';
+  return `${nombre}${apellido}`.toUpperCase() || 'US';
+}
+
+/** Devuelve el registro abierto de una clase, si existe. */
+export function obtenerRegistroAbierto(registros?: RegistroUso[] | null): RegistroUso | null {
+  return registros?.find((registro) => registro.fecha_hora_fin === null) ?? null;
+}
+
+export function etiquetaTipoActivo(tipo?: string | null): string {
+  const normalizado = normalizarTipoComponente(tipo);
+  if (normalizado === 'monitor') return 'Monitor';
+  if (normalizado === 'teclado') return 'Teclado';
+  if (normalizado === 'mouse') return 'Mouse';
+  if (normalizado === 'torre') return 'Torre';
+  return tipo?.trim() || 'Activo';
+}

@@ -1,4 +1,5 @@
 import { PrismaClient, Prisma } from '@prisma/client';
+import { usuarioPublicoSelect } from '../utils/prisma-selects';
 
 const prisma = new PrismaClient();
 
@@ -18,10 +19,13 @@ export class AuditoriaRepository {
     return prisma.auditoria.findMany({
       orderBy: { fecha_hora: 'desc' }, // Ordena del más reciente al más antiguo
       include: {
-        registro_uso: { // Trae detalles del evento
-          include: { usuario: true, clase_formacion: true }
-        }
-      }
+        registro_uso: { // Trae detalles del evento sin exponer password_hash
+          include: {
+            usuario: { select: usuarioPublicoSelect },
+            clase_formacion: true,
+          },
+        },
+      },
     });
   }
 }

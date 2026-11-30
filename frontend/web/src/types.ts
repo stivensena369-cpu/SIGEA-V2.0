@@ -1,132 +1,217 @@
-export type UserRole = 'Aprendiz' | 'Instructor' | 'Administrador';
+// Contratos reales de la API SIGEA.
+// Los campos de fecha se reciben como ISO 8601 desde Express/Prisma.
 
-export interface User {
+export type RolUsuario = 'aprendiz' | 'instructor' | 'administrador' | 'desconocido';
+
+export interface Usuario {
+  id_usuario: number;
   documento: string;
-  nombre: string;
-  apellido: string;
+  nombres: string;
+  apellidos: string;
   email: string;
-  rol: UserRole;
-  fichaId?: string; // For students
-  telefono?: string;
-  avatarUrl?: string;
+  rol: string;
+  fecha_registro: string;
+  activo: boolean;
 }
 
-export type TipoActivo = 'Monitor' | 'Teclado' | 'Ratón' | 'Torre' | 'Todo-en-Uno';
-
-export type EstadoActivo = 'Disponible' | 'En Uso' | 'En Mantenimiento' | 'De Baja';
-
-export interface Activo {
-  codigo_qr: string; // e.g. "QR-MON-001"
-  tipo: TipoActivo;
-  marca: string;
-  modelo: string;
-  serial: string;
-  sedeId: string;
-  ambienteId: string;
-  puestoNumero?: number;
-  estado: EstadoActivo;
-  observaciones?: string;
-  fechaRegistro?: string;
-}
-
-export interface Sede {
-  id: string;
+export interface ProgramaFormacion {
+  id_programa: number;
   nombre: string;
-  ciudad: string;
-  direccion: string;
-}
-
-export interface Ambiente {
-  id: string;
-  nombre: string; // e.g. "Ambiente 101"
-  sedeId: string;
-  tipoEquipamiento: 'Torre_y_Perifericos' | 'All_in_One';
-  capacidadPuestos: number;
-  descripcion: string;
-  piso: string;
+  codigo: string;
+  duracion_horas: number;
 }
 
 export interface Ficha {
-  id: string; // e.g. "123456"
-  nombrePrograma: string; // e.g. "Análisis y Desarrollo de Software (ADSO)"
-  jornada: 'Diurna' | 'Nocturna' | 'Mixta';
-  sedeId: string;
-  instructorLiderDoc: string;
-  totalAprendices: number;
+  id_ficha: number;
+  codigo: string;
+  jornada: string;
+  id_programa: number;
+  id_coordinacion: number;
+  programa_formacion: ProgramaFormacion;
+  usuario_ficha?: UsuarioFicha[];
 }
 
-export type EstadoClase = 'Programada' | 'En Curso' | 'Finalizada' | 'Cancelada';
-
-export interface ClaseFormacion {
-  id: number;
-  fecha: string; // "2026-08-20"
-  hora_inicio: string; // "10:00"
-  hora_fin: string; // "12:00"
-  fichaId: string;
-  sedeId: string;
-  ambienteId: string;
-  instructorDoc: string;
-  tema: string;
-  estado: EstadoClase;
-  observacionesCierre?: string;
-  checklistCierre?: ChecklistFinalizacion;
+export interface UsuarioFicha {
+  id_usuficha: number;
+  codigo: string | null;
+  id_usuario: number;
+  id_ficha: number;
+  usuario: Usuario;
 }
 
-export interface ChecklistFinalizacion {
-  equiposApagados: boolean;
-  perifericosCompletos: boolean;
-  puestosOrdenados: boolean;
-  novedadesReportadas: boolean;
-  llavesEntregadas: boolean;
-  firmaInstructor?: string;
+export interface Sede {
+  id_sede: number;
+  nombre: string;
+  direccion: string;
+  codigo: string;
+  descripcion?: string | null;
 }
 
-export interface RegistroActivo {
-  id: string;
-  id_usuario: string; // Aprendiz doc
+export interface Ambiente {
+  id_ambiente: number;
+  nombre: string;
+  codigo: string;
+  capacidad: number;
+  tipo: string;
+  tiene_torre: boolean;
+  id_sede: number;
+  sede?: Sede;
+}
+
+export interface Activo {
+  id_activo: number;
+  codigo_barras: string;
+  tipo: string;
+  marca: string | null;
+  modelo: string | null;
+  serial: string | null;
+  estado_actual: string;
+  fecha_registro: string;
+  fecha_baja: string | null;
+  id_ambiente_actual: number | null;
+  ambiente?: Ambiente | null;
+}
+
+export interface RegistroUsoActivo {
+  id_registro: number;
+  id_activo: number;
+  estado_inicial: string;
+  estado_final: string;
+  activo: Activo;
+}
+
+export interface ClaseFormacionResumen {
   id_clase: number;
-  id_activo: string; // codigo_qr
-  tipo_activo: TipoActivo;
+  fecha: string;
+  hora_inicio: string;
+  hora_fin: string;
+  estado: string;
+  generada_automaticamente: boolean;
+  id_instructor: number;
+  id_ficha: number;
+  id_ambiente: number;
+  ambiente: Ambiente;
+  ficha: Ficha;
+  usuario: Usuario;
+}
+
+export interface ClaseActiva extends ClaseFormacionResumen {
+  registro_uso: RegistroUso[];
+}
+
+export interface RegistroUso {
+  id_registro: number;
   fecha_hora_registro: string;
-  estado_entrega: 'Excelente' | 'Bueno' | 'Con Novedad';
-  estado_devolucion?: 'Excelente' | 'Bueno' | 'Con Novedad';
-  observaciones_entrega?: string;
-  observaciones_devolucion?: string;
-  liberadoPorCambio?: boolean;
+  fecha_hora_fin: string | null;
+  id_usuario: number;
+  id_clase: number;
+  usuario: Usuario;
+  clase_formacion: ClaseFormacionResumen;
+  registro_uso_activo: RegistroUsoActivo[];
 }
 
-export interface SolicitudCambioPuesto {
-  id: string;
-  aprendizDoc: string;
-  claseId: number;
-  motivo: string;
-  estado: 'Pendiente' | 'Autorizado' | 'Rechazado';
-  fechaSolicitud: string;
-  fechaRespuesta?: string;
-  instructorDoc?: string;
-}
-
-export interface NovedadActivo {
-  id: string;
-  codigo_qr: string;
-  reportadoPorDoc: string;
-  rolReportante: UserRole;
-  claseId?: number;
-  fecha: string;
-  tipoNovedad: 'Fallo Físico' | 'Fallo Eléctrico' | 'Falta Accesorio' | 'Desgaste' | 'Otro';
-  descripcion: string;
-  prioridad: 'Baja' | 'Media' | 'Alta' | 'Crítica';
-  estado: 'Abierta' | 'En Revisión' | 'Resuelta';
-}
-
-export interface HistorialAuditoria {
-  id: string;
-  fecha: string;
+export interface RegistroAuditoria {
+  id_auditoria: number;
   accion: string;
-  usuarioDoc: string;
-  usuarioNombre: string;
-  rol: UserRole;
-  detalle: string;
-  codigo_qr?: string;
-  claseId?: number;
+  tabla_afectada: string;
+  registro_afectado: number | null;
+  fecha_hora: string;
+  ip_origen: string | null;
+  id_registro: number;
+  registro_uso?: {
+    id_registro: number;
+    fecha_hora_registro: string;
+    fecha_hora_fin: string | null;
+    id_usuario: number;
+    id_clase: number;
+    usuario: Usuario;
+    clase_formacion: ClaseFormacionResumen;
+  };
+}
+
+export interface LoginData {
+  accessToken: string;
+  usuario: Usuario;
+}
+
+export interface ApiEnvelope<T> {
+  success: boolean;
+  message?: string;
+  data: T;
+}
+
+export type TipoComponente = 'monitor' | 'teclado' | 'mouse' | 'torre';
+
+export interface ComponentePuesto {
+  tipo: TipoComponente;
+  etiqueta: string;
+  descripcion: string;
+}
+
+/** Normaliza los roles del backend, que siempre llegan en minúsculas. */
+export function normalizarRol(rol?: string | null): RolUsuario {
+  const valor = (rol ?? '').trim().toLowerCase();
+
+  if (valor === 'aprendiz') return 'aprendiz';
+  if (valor === 'instructor') return 'instructor';
+  if (valor === 'administrador' || valor === 'admin') return 'administrador';
+  return 'desconocido';
+}
+
+/** Convierte cualquier variante de tipo de activo en el tipo operativo. */
+export function normalizarTipoComponente(tipo?: string | null): TipoComponente | null {
+  const valor = (tipo ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  if (valor === 'monitor') return 'monitor';
+  if (valor === 'teclado') return 'teclado';
+  if (valor === 'mouse' || valor === 'raton') return 'mouse';
+  if (valor === 'torre' || valor === 'cpu') return 'torre';
+  return null;
+}
+
+export function nombreCompleto(usuario?: Pick<Usuario, 'nombres' | 'apellidos'> | null): string {
+  return [usuario?.nombres, usuario?.apellidos].filter(Boolean).join(' ').trim() || 'Sin nombre';
+}
+
+export function iniciales(usuario?: Pick<Usuario, 'nombres' | 'apellidos'> | null): string {
+  const nombre = usuario?.nombres?.trim().charAt(0) ?? '';
+  const apellido = usuario?.apellidos?.trim().charAt(0) ?? '';
+  return `${nombre}${apellido}`.toUpperCase() || 'US';
+}
+
+/** Devuelve el registro abierto de una clase, si existe. */
+export function obtenerRegistroAbierto(registros?: RegistroUso[] | null): RegistroUso | null {
+  return registros?.find((registro) => registro.fecha_hora_fin === null) ?? null;
+}
+
+/** Etiqueta legible para los estados almacenados en PostgreSQL. */
+export function etiquetaEstadoActivo(estado?: string | null): string {
+  const valor = (estado ?? '').trim().toLowerCase();
+
+  if (valor === 'disponible') return 'Disponible';
+  if (valor === 'en_uso' || valor === 'en uso') return 'En Uso';
+  if (valor === 'en_mantenimiento' || valor === 'mantenimiento') return 'En Mantenimiento';
+  if (valor === 'dado_de_baja' || valor === 'dado de baja' || valor === 'de_baja') return 'De Baja';
+  if (valor === 'operativo') return 'Operativo';
+
+  return estado?.trim() || 'Sin estado';
+}
+
+export function etiquetaTipoActivo(tipo?: string | null): string {
+  const normalizado = normalizarTipoComponente(tipo);
+  if (normalizado === 'monitor') return 'Monitor';
+  if (normalizado === 'teclado') return 'Teclado';
+  if (normalizado === 'mouse') return 'Mouse';
+  if (normalizado === 'torre') return 'Torre';
+  return tipo?.trim() || 'Activo';
+}
+
+/** Un activo solo puede asignarse a un puesto si está disponible y vigente. */
+export function esActivoDisponible(activo: Activo): boolean {
+  const estado = activo.estado_actual.trim().toLowerCase();
+  return activo.fecha_baja === null && (estado === 'disponible' || estado === 'operativo');
 }
