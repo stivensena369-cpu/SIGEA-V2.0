@@ -1,8 +1,37 @@
 // backend/src/controller/clase_formacion.controller.ts
 import { Request, Response } from 'express';
+import { AppError } from '../middlewares/errorHandler';
 import { claseFormacionService } from '../service/clase_formacion.service';
 
 export class ClaseFormacionController {
+
+  /**
+   * GET /api/clases_formacion/activa
+   * Devuelve el contexto de la clase activa según el rol del token.
+   */
+  async obtenerActiva(req: Request, res: Response) {
+    try {
+      if (!req.user) {
+        return res.status(401).json({
+          success: false,
+          message: 'Usuario no autenticado'
+        });
+      }
+
+      const clase = await claseFormacionService.obtenerClaseActiva(req.user);
+
+      return res.status(200).json({
+        success: true,
+        data: clase
+      });
+    } catch (error: any) {
+      const statusCode = error instanceof AppError ? error.statusCode : 500;
+      return res.status(statusCode).json({
+        success: false,
+        message: error.message || 'Error al obtener la clase activa'
+      });
+    }
+  }
 
   // Endpoint HTTP POST: Crea una nueva clase de formación
   async crear(req: Request, res: Response) {

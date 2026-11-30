@@ -1,8 +1,46 @@
 // backend/src/service/clase_formacion.service.ts
-import { claseFormacionRepository } from '../repository/clase_formacion.repository';
 import { Prisma } from '@prisma/client';
+import { AppError } from '../middlewares/errorHandler';
+import { claseFormacionRepository } from '../repository/clase_formacion.repository';
+import { obtenerFechaHoyBogota } from '../utils/fecha';
 
 export class ClaseFormacionService {
+
+  /**
+   * Resuelve el contexto automático de la clase activa de hoy.
+   *
+   * - Aprendiz: clase activa de alguna de sus fichas, con su registro abierto.
+   * - Instructor: clase activa asignada a él, con matrícula y registros de uso.
+   *
+   * Si no existe una clase "En Curso" para hoy, se lanza un 404 controlado.
+   */
+  async obtenerClaseActiva(usuario: { id_usuario: number; rol: string }) {
+    const rol = usuario.rol.trim().toLowerCase();
+    const fechaHoy = obtenerFechaHoyBogota();
+
+    let clase = null;
+
+    if (rol === 'aprendiz') {
+      clase = await claseFormacionRepository.obtenerClaseActivaAprendiz(
+        usuario.id_usuario,
+        fechaHoy,
+      );
+    } else if (rol === 'instructor') {
+      clase = await claseFormacionRepository.obtenerClaseActivaInstructor(
+        usuario.id_usuario,
+        fechaHoy,
+      );
+    }
+
+    if (!clase) {
+      throw new AppError(
+        'No tienes ninguna clase de formación activa en este momento',
+        404,
+      );
+    }
+
+    return clase;
+  }
 
   // Registra una clase aplicando validaciones previas de negocio
   async registrarClase(data: Prisma.clase_formacionUncheckedCreateInput) {
