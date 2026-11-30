@@ -1,3 +1,5 @@
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import type { ComponentProps } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { FeedbackBanner } from '@/components/feedback-banner';
@@ -6,7 +8,9 @@ import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
   etiquetaTipoActivo,
+  iniciales,
   nombreCompleto,
+  normalizarTipoComponente,
   type RegistroUso,
 } from '@/types';
 import {
@@ -23,12 +27,34 @@ interface HistoryListProps {
   mostrarInstructor?: boolean;
 }
 
-function DetailRow({ label, value }: { label: string; value: string }) {
+type MciName = ComponentProps<typeof MaterialCommunityIcons>['name'];
+
+function iconoEquipo(tipo?: string | null): MciName {
+  const normalizado = normalizarTipoComponente(tipo);
+
+  if (normalizado === 'teclado') return 'keyboard-outline';
+  if (normalizado === 'mouse') return 'mouse';
+  if (normalizado === 'torre') return 'desktop-tower-monitor';
+  return 'monitor';
+}
+
+function DetailRow({
+  icono,
+  label,
+  value,
+}: {
+  icono: ComponentProps<typeof Ionicons>['name'];
+  label: string;
+  value: string;
+}) {
   const theme = useTheme();
 
   return (
     <View style={styles.detailRow}>
-      <Text style={[styles.detailLabel, { color: theme.textSecondary }]}>{label}</Text>
+      <Ionicons name={icono} size={13} color={theme.textMuted} />
+      <Text style={[styles.detailLabel, { color: theme.textSecondary }]}>
+        {label}
+      </Text>
       <Text style={[styles.detailValue, { color: theme.text }]}>{value}</Text>
     </View>
   );
@@ -68,6 +94,10 @@ export function HistoryList({
             styles.stateCard,
             { backgroundColor: theme.backgroundElement, borderColor: theme.border },
           ]}>
+          <View
+            style={[styles.emptyIcon, { backgroundColor: theme.backgroundSelected }]}>
+            <Ionicons name="time-outline" size={26} color={theme.textMuted} />
+          </View>
           <Text style={[styles.emptyTitle, { color: theme.text }]}>
             Todavía no hay registros de uso
           </Text>
@@ -92,7 +122,7 @@ export function HistoryList({
                   <Text style={[styles.date, { color: theme.text }]}>
                     {formatearFechaClase(claseRegistro.fecha)}
                   </Text>
-                  <Text style={[styles.meta, { color: theme.textSecondary }]}>
+                  <Text style={[styles.meta, { color: theme.textMuted }]}>
                     Clase #{registro.id_clase} · Registro #{registro.id_registro}
                   </Text>
                 </View>
@@ -111,26 +141,45 @@ export function HistoryList({
                       borderColor: theme.border,
                     },
                   ]}>
-                  <Text style={[styles.aprendizName, { color: theme.text }]}>
-                    {nombreCompleto(registro.usuario)}
-                  </Text>
-                  <Text style={[styles.aprendizDoc, { color: theme.textSecondary }]}>
-                    Documento {registro.usuario.documento}
-                  </Text>
+                  <View
+                    style={[
+                      styles.aprendizAvatar,
+                      {
+                        backgroundColor: theme.backgroundElement,
+                        borderColor: theme.borderStrong,
+                      },
+                    ]}>
+                    <Text style={[styles.aprendizAvatarText, { color: theme.brand }]}>
+                      {iniciales(registro.usuario)}
+                    </Text>
+                  </View>
+                  <View style={styles.aprendizText}>
+                    <Text style={[styles.aprendizName, { color: theme.text }]}>
+                      {nombreCompleto(registro.usuario)}
+                    </Text>
+                    <Text style={[styles.aprendizDoc, { color: theme.textSecondary }]}>
+                      Documento {registro.usuario.documento}
+                    </Text>
+                  </View>
                 </View>
               ) : null}
 
               <View style={[styles.details, { borderColor: theme.border }]}>
                 <DetailRow
+                  icono="albums-outline"
                   label="Ficha"
-                  value={`${claseRegistro.ficha.codigo} · ${claseRegistro.ficha.programa_formacion?.nombre || 'Programa'}`}
+                  value={`${claseRegistro.ficha.codigo} · ${
+                    claseRegistro.ficha.programa_formacion?.nombre || 'Programa'
+                  }`}
                 />
                 <DetailRow
+                  icono="location-outline"
                   label="Ambiente"
                   value={`${claseRegistro.ambiente.nombre} (${claseRegistro.ambiente.codigo})`}
                 />
                 {mostrarInstructor ? (
                   <DetailRow
+                    icono="school-outline"
                     label="Instructor"
                     value={nombreCompleto(claseRegistro.usuario)}
                   />
@@ -138,7 +187,7 @@ export function HistoryList({
               </View>
 
               <View style={styles.equipmentBlock}>
-                <Text style={[styles.sectionLabel, { color: theme.textSecondary }]}>
+                <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>
                   Equipos vinculados
                 </Text>
                 <View style={styles.chips}>
@@ -152,8 +201,14 @@ export function HistoryList({
                           borderColor: theme.border,
                         },
                       ]}>
-                      <Text style={[styles.chipText, { color: theme.text }]}>
-                        {etiquetaTipoActivo(item.activo.tipo)}: {item.activo.codigo_barras}
+                      <MaterialCommunityIcons
+                        name={iconoEquipo(item.activo.tipo)}
+                        size={12}
+                        color={theme.brand}
+                      />
+                      <Text style={[styles.chipText, { color: theme.brand }]}>
+                        {etiquetaTipoActivo(item.activo.tipo)}:{' '}
+                        {item.activo.codigo_barras}
                       </Text>
                     </View>
                   ))}
@@ -162,7 +217,7 @@ export function HistoryList({
 
               <View style={[styles.footer, { borderColor: theme.border }]}>
                 <View style={styles.footerColumn}>
-                  <Text style={[styles.sectionLabel, { color: theme.textSecondary }]}>
+                  <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>
                     Inicio
                   </Text>
                   <Text style={[styles.footerValue, { color: theme.text }]}>
@@ -170,7 +225,7 @@ export function HistoryList({
                   </Text>
                 </View>
                 <View style={styles.footerColumn}>
-                  <Text style={[styles.sectionLabel, { color: theme.textSecondary }]}>
+                  <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>
                     Fin
                   </Text>
                   <Text style={[styles.footerValue, { color: theme.text }]}>
@@ -180,7 +235,7 @@ export function HistoryList({
                   </Text>
                 </View>
                 <View style={styles.footerColumn}>
-                  <Text style={[styles.sectionLabel, { color: theme.textSecondary }]}>
+                  <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>
                     Duración
                   </Text>
                   <Text style={[styles.footerValue, { color: theme.text }]}>
@@ -211,9 +266,18 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   stateText: {
-    fontSize: 12,
-    lineHeight: 18,
+    fontSize: 11,
+    lineHeight: 17,
     textAlign: 'center',
+    fontWeight: '500',
+  },
+  emptyIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
   },
   emptyTitle: {
     fontSize: 14,
@@ -225,6 +289,11 @@ const styles = StyleSheet.create({
     borderRadius: Spacing.four,
     padding: Spacing.three,
     gap: Spacing.three,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 1,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -238,70 +307,91 @@ const styles = StyleSheet.create({
   },
   date: {
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: '900',
   },
   meta: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '600',
   },
   aprendizBox: {
     borderWidth: 1,
-    borderRadius: Spacing.two,
+    borderRadius: 12,
     padding: Spacing.two,
-    gap: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  aprendizAvatar: {
+    width: 34,
+    height: 34,
+    borderRadius: 9,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  aprendizAvatarText: {
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  aprendizText: {
+    flex: 1,
+    gap: 1,
   },
   aprendizName: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '800',
   },
   aprendizDoc: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '600',
   },
   details: {
     borderTopWidth: 1,
     paddingTop: Spacing.two,
-    gap: Spacing.one,
+    gap: 5,
   },
   detailRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: Spacing.two,
+    gap: 6,
     paddingVertical: 1,
   },
   detailLabel: {
-    width: 76,
-    fontSize: 11,
+    width: 68,
+    fontSize: 10,
     fontWeight: '700',
   },
   detailValue: {
     flex: 1,
-    fontSize: 12,
-    lineHeight: 17,
+    fontSize: 11,
+    lineHeight: 16,
     fontWeight: '600',
   },
   equipmentBlock: {
-    gap: Spacing.one,
+    gap: 5,
   },
   sectionLabel: {
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '800',
-    letterSpacing: 0.6,
+    letterSpacing: 0.5,
     textTransform: 'uppercase',
   },
   chips: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: Spacing.one,
+    gap: 5,
   },
   chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: Spacing.two,
+    borderRadius: 7,
+    paddingHorizontal: 7,
     paddingVertical: 3,
   },
   chipText: {
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '700',
   },
   footer: {
@@ -309,16 +399,16 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.two,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: Spacing.three,
+    gap: Spacing.two,
   },
   footerColumn: {
-    minWidth: 96,
+    minWidth: 92,
     flexGrow: 1,
     gap: 2,
   },
   footerValue: {
-    fontSize: 11,
-    lineHeight: 16,
+    fontSize: 10,
+    lineHeight: 15,
     fontWeight: '600',
   },
 });

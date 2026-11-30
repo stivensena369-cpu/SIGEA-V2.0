@@ -31,7 +31,7 @@ const CLAVES_LEGACY = [
 ];
 
 export const MENSAJE_ERROR_RED =
-  'No se pudo conectar con el servidor. Verifica que el backend esté activo.';
+  'No se pudo conectar con el servidor. Verifica tu conexión a internet e intenta nuevamente.';
 
 export class ApiError extends Error {
   readonly status: number;
