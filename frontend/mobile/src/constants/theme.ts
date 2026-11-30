@@ -1,64 +1,83 @@
 /**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://reactnativeunistyles.vercel.app), etc.
+ * Paleta oficial de SIGEA replicada desde el panel Web.
+ *
+ * La aplicación móvil usa modo claro fijo: `dark` apunta a los mismos valores
+ * que `light` para que ninguna vista se invierta aunque el sistema operativo
+ * esté configurado en modo oscuro.
  */
 
 import '@/global.css';
 
 import { Platform } from 'react-native';
 
-export const Colors = {
-  light: {
-    text: '#0F172A',
-    background: '#F1F5F9',
-    backgroundElement: '#FFFFFF',
-    backgroundSelected: '#E2E8F0',
-    textSecondary: '#64748B',
-    border: '#E2E8F0',
-    input: '#FFFFFF',
-    placeholder: '#94A3B8',
-    brand: '#0F2B5B',
-    brandText: '#FFFFFF',
-    brandSoft: '#E8EEF8',
-    success: '#047857',
-    successSoft: '#ECFDF5',
-    successBorder: '#6EE7B7',
-    danger: '#B91C1C',
-    dangerSoft: '#FEF2F2',
-    dangerBorder: '#FCA5A5',
-    warning: '#B45309',
-    warningSoft: '#FFFBEB',
-    warningBorder: '#FCD34D',
-    info: '#1D4ED8',
-    infoSoft: '#EFF6FF',
-  },
-  dark: {
-    text: '#F8FAFC',
-    background: '#0B0D10',
-    backgroundElement: '#16191D',
-    backgroundSelected: '#23282F',
-    textSecondary: '#A7B0BC',
-    border: '#2A3038',
-    input: '#101317',
-    placeholder: '#6B7280',
-    brand: '#1E3A8A',
-    brandText: '#FFFFFF',
-    brandSoft: '#16233D',
-    success: '#34D399',
-    successSoft: '#052E22',
-    successBorder: '#065F46',
-    danger: '#F87171',
-    dangerSoft: '#3F1212',
-    dangerBorder: '#7F1D1D',
-    warning: '#FBBF24',
-    warningSoft: '#3B2A08',
-    warningBorder: '#92400E',
-    info: '#93C5FD',
-    infoSoft: '#172554',
-  },
+const lightColors = {
+  // Base
+  background: '#F1F5F9',
+  backgroundElement: '#FFFFFF',
+  backgroundSelected: '#F1F5F9',
+  surface: '#FFFFFF',
+  surfaceMuted: '#F8FAFC',
+  white: '#FFFFFF',
+
+  // Texto
+  text: '#0F172A',
+  textSecondary: '#64748B',
+  textMuted: '#94A3B8',
+  placeholder: '#94A3B8',
+
+  // Bordes e inputs
+  border: '#E2E8F0',
+  borderStrong: '#CBD5E1',
+  input: '#F8FAFC',
+  inputBorder: '#CBD5E1',
+
+  // Azul marino institucional
+  brand: '#13223B',
+  brandDark: '#0B1627',
+  brandSoft: '#163144',
+  brandMuted: '#274E5D',
+  brandText: '#FFFFFF',
+
+  // Verde teal / esmeralda
+  accent: '#0D9488',
+  accentDark: '#0F766E',
+  accentSoft: '#CCFBF1',
+  accentBorder: '#5EEAD4',
+  success: '#10B981',
+  successDark: '#047857',
+  successSoft: '#D1FAE5',
+  successBorder: '#6EE7B7',
+
+  // Estados
+  danger: '#DC2626',
+  dangerDark: '#B91C1C',
+  dangerSoft: '#FEE2E2',
+  dangerBorder: '#FCA5A5',
+  warning: '#B45309',
+  warningSoft: '#FFFBEB',
+  warningBorder: '#FCD34D',
+  info: '#0D9488',
+  infoSoft: '#F0FDFA',
+
+  // Escala slate usada por el diseño Web
+  slate50: '#F8FAFC',
+  slate100: '#F1F5F9',
+  slate200: '#E2E8F0',
+  slate300: '#CBD5E1',
+  slate400: '#94A3B8',
+  slate500: '#64748B',
+  slate600: '#475569',
+  slate700: '#334155',
+  slate800: '#1E293B',
+  slate900: '#0F172A',
 } as const;
 
-export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
+export const Colors = {
+  light: lightColors,
+  dark: lightColors,
+} as const;
+
+export type ThemeColor = keyof typeof Colors.light;
 
 export const Fonts = Platform.select({
   ios: {
@@ -95,5 +114,13 @@ export const Spacing = {
   six: 64,
 } as const;
 
+export const Radii = {
+  sm: 8,
+  md: 12,
+  lg: 16,
+  xl: 20,
+  pill: 999,
+} as const;
+
 export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
-export const MaxContentWidth = 800;
+export const MaxContentWidth = 720;

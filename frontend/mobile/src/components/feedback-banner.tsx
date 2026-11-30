@@ -1,3 +1,5 @@
+import { Ionicons } from '@expo/vector-icons';
+import type { ComponentProps } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Spacing } from '@/constants/theme';
@@ -5,35 +7,48 @@ import { useTheme } from '@/hooks/use-theme';
 
 export type FeedbackTone = 'success' | 'error' | 'warning' | 'info';
 
+type IoniconName = ComponentProps<typeof Ionicons>['name'];
+
 interface FeedbackBannerProps {
   tone: FeedbackTone;
   message: string;
   onClose?: () => void;
 }
 
+const iconos: Record<FeedbackTone, IoniconName> = {
+  success: 'checkmark-circle',
+  error: 'alert-circle',
+  warning: 'warning',
+  info: 'information-circle',
+};
+
 export function FeedbackBanner({ tone, message, onClose }: FeedbackBannerProps) {
   const theme = useTheme();
 
   const colores = {
     success: {
-      background: theme.successSoft,
+      background: '#ECFDF5',
       border: theme.successBorder,
-      text: theme.success,
+      text: theme.successDark,
+      icon: theme.success,
     },
     error: {
-      background: theme.dangerSoft,
+      background: '#FEF2F2',
       border: theme.dangerBorder,
-      text: theme.danger,
+      text: theme.dangerDark,
+      icon: theme.danger,
     },
     warning: {
       background: theme.warningSoft,
       border: theme.warningBorder,
       text: theme.warning,
+      icon: '#D97706',
     },
     info: {
       background: theme.infoSoft,
-      border: theme.info,
-      text: theme.info,
+      border: theme.accentBorder,
+      text: theme.accentDark,
+      icon: theme.accent,
     },
   }[tone];
 
@@ -43,7 +58,7 @@ export function FeedbackBanner({ tone, message, onClose }: FeedbackBannerProps) 
         styles.container,
         { backgroundColor: colores.background, borderColor: colores.border },
       ]}>
-      <View style={[styles.dot, { backgroundColor: colores.text }]} />
+      <Ionicons name={iconos[tone]} size={18} color={colores.icon} />
       <Text style={[styles.message, { color: colores.text }]}>{message}</Text>
       {onClose ? (
         <Pressable
@@ -52,7 +67,7 @@ export function FeedbackBanner({ tone, message, onClose }: FeedbackBannerProps) 
           onPress={onClose}
           hitSlop={8}
           style={styles.close}>
-          <Text style={[styles.closeText, { color: colores.text }]}>✕</Text>
+          <Ionicons name="close" size={16} color={colores.text} />
         </Pressable>
       ) : null}
     </View>
@@ -65,26 +80,16 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: Spacing.two,
     borderWidth: 1,
-    borderRadius: Spacing.three,
+    borderRadius: 12,
     padding: Spacing.three,
-  },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    marginTop: 6,
   },
   message: {
     flex: 1,
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 12,
+    lineHeight: 18,
     fontWeight: '600',
   },
   close: {
     padding: 2,
-  },
-  closeText: {
-    fontSize: 14,
-    fontWeight: '800',
   },
 });

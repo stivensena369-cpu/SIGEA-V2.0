@@ -1,7 +1,9 @@
+import { Ionicons } from '@expo/vector-icons';
+import { StatusBar } from 'expo-status-bar';
 import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -9,6 +11,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  type TextInputInstance,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -30,7 +33,7 @@ export function LoginScreen() {
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(false);
 
-  const passwordRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInputInstance>(null);
 
   const enviar = async () => {
     if (cargando) return;
@@ -42,22 +45,14 @@ export function LoginScreen() {
     setErrorPassword(passwordVacio);
     setError('');
 
-    if (documentoVacio || passwordVacio) {
-      Alert.alert(
-        'Campos obligatorios',
-        'Ingresa tu documento y contraseña para continuar.',
-      );
-      return;
-    }
+    if (documentoVacio || passwordVacio) return;
 
     setCargando(true);
 
     try {
       await login(documento, password);
     } catch (err) {
-      const mensaje = getErrorMessage(err);
-      setError(mensaje);
-      Alert.alert('No se pudo iniciar sesión', mensaje);
+      setError(getErrorMessage(err));
     } finally {
       setCargando(false);
     }
@@ -65,6 +60,7 @@ export function LoginScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]}>
+      <StatusBar style="dark" />
       <KeyboardAvoidingView
         style={styles.keyboard}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -73,16 +69,21 @@ export function LoginScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
           <View style={styles.content}>
-            <View style={styles.brandRow}>
-              <View style={[styles.logo, { backgroundColor: theme.brand }]}>
-                <Text style={[styles.logoText, { color: theme.brandText }]}>S</Text>
-              </View>
-              <View style={styles.brandText}>
-                <Text style={[styles.brandName, { color: theme.text }]}>SIGEA</Text>
-                <Text style={[styles.brandSubtitle, { color: theme.textSecondary }]}>
-                  Sistema de Gestión de Ambientes
-                </Text>
-              </View>
+            <View style={styles.brandHeader}>
+              <Image
+                source={require('@/assets/images/logo-sigea.png')}
+                style={styles.logo}
+                resizeMode="contain"
+                accessibilityLabel="Logo oficial de SIGEA"
+              />
+              <Text style={[styles.title, { color: theme.brand }]}>SIGEA</Text>
+              <Text style={[styles.subtitle, { color: theme.accent }]}>
+                SISTEMA INTEGRAL DE GESTIÓN DE ENTORNOS Y ACTIVOS
+              </Text>
+              <Text style={[styles.description, { color: theme.textSecondary }]}>
+                Control de sesiones de formación y trazabilidad de activos
+                tecnológicos por código de barras
+              </Text>
             </View>
 
             <View
@@ -93,14 +94,6 @@ export function LoginScreen() {
                   borderColor: theme.border,
                 },
               ]}>
-              <View style={styles.cardHeader}>
-                <Text style={[styles.title, { color: theme.text }]}>Iniciar sesión</Text>
-                <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-                  Ingresa con tu documento y contraseña institucional para registrar o
-                  supervisar puestos de trabajo.
-                </Text>
-              </View>
-
               {error ? (
                 <FeedbackBanner
                   tone="error"
@@ -110,14 +103,16 @@ export function LoginScreen() {
               ) : null}
 
               <View style={styles.field}>
-                <Text style={[styles.label, { color: theme.text }]}>Documento</Text>
+                <Text style={[styles.label, { color: theme.slate700 }]}>
+                  Número de Documento (Identificación)
+                </Text>
                 <TextInput
                   value={documento}
                   onChangeText={(valor) => {
                     setDocumento(valor);
                     if (errorDocumento) setErrorDocumento(false);
                   }}
-                  placeholder="Número de documento"
+                  placeholder="Ej. 1000000003"
                   placeholderTextColor={theme.placeholder}
                   autoCapitalize="none"
                   autoCorrect={false}
@@ -128,20 +123,25 @@ export function LoginScreen() {
                     styles.input,
                     {
                       backgroundColor: theme.input,
-                      borderColor: errorDocumento ? theme.danger : theme.border,
+                      borderColor: errorDocumento
+                        ? theme.dangerBorder
+                        : theme.inputBorder,
                       color: theme.text,
                     },
+                    errorDocumento && { backgroundColor: '#FEF2F2' },
                   ]}
                 />
                 {errorDocumento ? (
                   <Text style={[styles.inputError, { color: theme.danger }]}>
-                    Ingresa tu documento.
+                    El número de documento es obligatorio.
                   </Text>
                 ) : null}
               </View>
 
               <View style={styles.field}>
-                <Text style={[styles.label, { color: theme.text }]}>Contraseña</Text>
+                <Text style={[styles.label, { color: theme.slate700 }]}>
+                  Contraseña Institucional
+                </Text>
                 <TextInput
                   ref={passwordRef}
                   value={password}
@@ -149,7 +149,7 @@ export function LoginScreen() {
                     setPassword(valor);
                     if (errorPassword) setErrorPassword(false);
                   }}
-                  placeholder="Contraseña"
+                  placeholder="••••••••"
                   placeholderTextColor={theme.placeholder}
                   secureTextEntry
                   autoCapitalize="none"
@@ -161,14 +161,17 @@ export function LoginScreen() {
                     styles.input,
                     {
                       backgroundColor: theme.input,
-                      borderColor: errorPassword ? theme.danger : theme.border,
+                      borderColor: errorPassword
+                        ? theme.dangerBorder
+                        : theme.inputBorder,
                       color: theme.text,
                     },
+                    errorPassword && { backgroundColor: '#FEF2F2' },
                   ]}
                 />
                 {errorPassword ? (
                   <Text style={[styles.inputError, { color: theme.danger }]}>
-                    Ingresa tu contraseña.
+                    La contraseña es obligatoria.
                   </Text>
                 ) : null}
               </View>
@@ -185,25 +188,43 @@ export function LoginScreen() {
                 ]}>
                 {cargando ? (
                   <View style={styles.loadingRow}>
-                    <ActivityIndicator color={theme.brandText} size="small" />
-                    <Text style={[styles.submitText, { color: theme.brandText }]}>
-                      Cargando...
-                    </Text>
+                    <ActivityIndicator color="#34D399" size="small" />
+                    <Text style={styles.submitText}>Cargando...</Text>
                   </View>
                 ) : (
-                  <Text style={[styles.submitText, { color: theme.brandText }]}>
-                    Ingresar
-                  </Text>
+                  <View style={styles.loadingRow}>
+                    <Text style={styles.submitText}>Ingresar al Sistema</Text>
+                    <Ionicons name="arrow-forward" size={16} color="#34D399" />
+                  </View>
                 )}
               </Pressable>
+            </View>
 
-              <Text style={[styles.note, { color: theme.textSecondary }]}>
+            <View
+              style={[
+                styles.infoCard,
+                {
+                  backgroundColor: 'rgba(255,255,255,0.75)',
+                  borderColor: theme.border,
+                },
+              ]}>
+              <View style={styles.infoTitleRow}>
+                <Ionicons
+                  name="shield-checkmark-outline"
+                  size={15}
+                  color={theme.accent}
+                />
+                <Text style={[styles.infoTitle, { color: theme.slate700 }]}>
+                  Acceso conectado a la API y a PostgreSQL
+                </Text>
+              </View>
+              <Text style={[styles.infoText, { color: theme.textSecondary }]}>
                 Perfiles habilitados en móvil: aprendiz e instructor. El perfil
-                administrador debe usar el Panel Web.
+                administrador debe ingresar desde el Panel Web de SIGEA.
               </Text>
             </View>
 
-            <Text style={[styles.footer, { color: theme.textSecondary }]}>
+            <Text style={[styles.footer, { color: theme.textMuted }]}>
               SIGEA · Registro y supervisión de puestos de trabajo
             </Text>
           </View>
@@ -232,80 +253,81 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     gap: Spacing.four,
   },
-  brandRow: {
-    flexDirection: 'row',
+  brandHeader: {
     alignItems: 'center',
-    gap: Spacing.three,
-  },
-  logo: {
-    width: 56,
-    height: 56,
-    borderRadius: Spacing.three,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoText: {
-    fontSize: 28,
-    fontWeight: '900',
-  },
-  brandText: {
-    flex: 1,
     gap: 2,
   },
-  brandName: {
-    fontSize: 24,
-    fontWeight: '900',
-    letterSpacing: 1,
+  logo: {
+    width: 112,
+    height: 112,
+    marginBottom: Spacing.one,
   },
-  brandSubtitle: {
-    fontSize: 12,
-    fontWeight: '600',
+  title: {
+    fontSize: 30,
+    fontWeight: '900',
+    letterSpacing: -0.8,
+  },
+  subtitle: {
+    fontSize: 10,
+    lineHeight: 15,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+    textAlign: 'center',
+    textTransform: 'uppercase',
+    maxWidth: 330,
+    marginTop: 2,
+  },
+  description: {
+    fontSize: 11,
+    lineHeight: 16,
+    textAlign: 'center',
+    maxWidth: 300,
+    marginTop: Spacing.one,
   },
   card: {
     borderWidth: 1,
     borderRadius: Spacing.four,
     padding: Spacing.four,
     gap: Spacing.three,
-  },
-  cardHeader: {
-    gap: Spacing.one,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: '900',
-  },
-  subtitle: {
-    fontSize: 13,
-    lineHeight: 19,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 20,
+    elevation: 4,
   },
   field: {
-    gap: Spacing.one,
+    gap: 5,
   },
   label: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '800',
   },
   input: {
     borderWidth: 1,
-    borderRadius: Spacing.three,
+    borderRadius: 12,
     paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.three,
-    fontSize: 15,
+    paddingVertical: Platform.OS === 'ios' ? 14 : 11,
+    fontSize: 14,
     fontWeight: '600',
   },
   inputError: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '700',
   },
   submitButton: {
-    borderRadius: Spacing.three,
-    paddingVertical: Spacing.three,
+    borderRadius: 12,
+    paddingVertical: 14,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: Spacing.one,
+    shadowColor: '#13223B',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 3,
   },
   submitButtonPressed: {
-    opacity: 0.82,
+    opacity: 0.86,
   },
   loadingRow: {
     flexDirection: 'row',
@@ -313,16 +335,32 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   submitText: {
-    fontSize: 15,
-    fontWeight: '900',
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
   },
-  note: {
+  infoCard: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: Spacing.three,
+    gap: Spacing.one,
+  },
+  infoTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  infoTitle: {
     fontSize: 11,
-    lineHeight: 16,
-    textAlign: 'center',
+    fontWeight: '800',
+  },
+  infoText: {
+    fontSize: 10,
+    lineHeight: 15,
+    fontWeight: '500',
   },
   footer: {
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '600',
     textAlign: 'center',
   },

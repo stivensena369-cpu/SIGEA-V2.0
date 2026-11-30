@@ -1,3 +1,6 @@
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { StatusBar } from 'expo-status-bar';
+import type { ComponentProps } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -11,6 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AppHeader } from '@/components/app-header';
 import { ClassSummaryCard } from '@/components/class-summary-card';
 import { FeedbackBanner, type FeedbackTone } from '@/components/feedback-banner';
 import { HistoryList } from '@/components/history-list';
@@ -27,6 +31,7 @@ import {
   etiquetaTipoActivo,
   iniciales,
   nombreCompleto,
+  normalizarTipoComponente,
   type ClaseActiva,
   type RegistroUso,
   type Usuario,
@@ -40,10 +45,20 @@ import {
 type EstadoCarga = 'cargando' | 'listo' | 'sin-clase' | 'error';
 type Pestana = 'seguimiento' | 'historial';
 type Banner = { tone: FeedbackTone; message: string } | null;
+type MciName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
 interface AprendizEstado {
   usuario: Usuario;
   registroAbierto: RegistroUso | null;
+}
+
+function iconoEquipo(tipo?: string | null): MciName {
+  const normalizado = normalizarTipoComponente(tipo);
+
+  if (normalizado === 'teclado') return 'keyboard-outline';
+  if (normalizado === 'mouse') return 'mouse';
+  if (normalizado === 'torre') return 'desktop-tower-monitor';
+  return 'monitor';
 }
 
 export function InstructorDashboard() {
@@ -174,7 +189,7 @@ export function InstructorDashboard() {
   const porcentaje =
     aprendices.length === 0 ? 0 : Math.round((registrados / aprendices.length) * 100);
 
-  const etiquetaResumen = `${registrados} de ${aprendices.length} aprendices`;
+  const etiquetaResumen = `${registrados} de ${aprendices.length}`;
   const detalleResumen =
     pendientes === 0
       ? 'Todos los aprendices registraron su puesto en esta clase.'
@@ -185,8 +200,12 @@ export function InstructorDashboard() {
   return (
     <SafeAreaView
       edges={['top', 'left', 'right']}
-      style={[styles.safe, { backgroundColor: theme.background }]}>
+      style={[styles.safe, { backgroundColor: theme.brand }]}>
+      <StatusBar style="light" />
+      <AppHeader usuario={usuario} onLogout={() => void logout()} />
+
       <ScrollView
+        style={{ backgroundColor: theme.background }}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -198,41 +217,6 @@ export function InstructorDashboard() {
           />
         }>
         <View style={styles.content}>
-          <View style={styles.header}>
-            <View style={[styles.avatar, { backgroundColor: theme.brandSoft }]}>
-              <Text style={[styles.avatarText, { color: theme.info }]}>
-                {iniciales(usuario)}
-              </Text>
-            </View>
-            <View style={styles.headerText}>
-              <Text style={[styles.eyebrow, { color: theme.textSecondary }]}>
-                SIGEA · INSTRUCTOR
-              </Text>
-              <Text
-                numberOfLines={1}
-                style={[styles.userName, { color: theme.text }]}>
-                {nombreCompleto(usuario)}
-              </Text>
-              <Text style={[styles.userMeta, { color: theme.textSecondary }]}>
-                Documento {usuario?.documento ?? '—'}
-              </Text>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => void logout()}
-              style={[
-                styles.logoutButton,
-                {
-                  backgroundColor: theme.dangerSoft,
-                  borderColor: theme.dangerBorder,
-                },
-              ]}>
-              <Text style={[styles.logoutText, { color: theme.danger }]}>
-                Cerrar Sesión
-              </Text>
-            </Pressable>
-          </View>
-
           {banner ? (
             <FeedbackBanner
               tone={banner.tone}
@@ -266,24 +250,26 @@ export function InstructorDashboard() {
                   borderColor: theme.warningBorder,
                 },
               ]}>
-              <Text style={[styles.stateTitle, { color: theme.warning }]}>
-                No tienes una clase activa hoy
-              </Text>
-              <Text style={[styles.stateText, { color: theme.text }]}>
+              <View style={styles.stateTitleRow}>
+                <Ionicons name="calendar-outline" size={20} color={theme.warning} />
+                <Text style={[styles.stateTitle, { color: theme.warning }]}>
+                  No tienes una clase activa hoy
+                </Text>
+              </View>
+              <Text style={[styles.stateText, { color: theme.slate700 }]}>
                 {mensajeClase ||
                   'No tienes ninguna clase de formación activa en este momento.'}
               </Text>
-              <Text style={[styles.stateHint, { color: theme.textSecondary }]}>
+              <Text style={[styles.stateHint, { color: theme.warning }]}>
                 Puedes consultar el historial de puestos de las clases que has
                 impartido.
               </Text>
               <Pressable
                 accessibilityRole="button"
                 onPress={() => setPestana('historial')}
-                style={[styles.stateButton, { backgroundColor: theme.brand }]}>
-                <Text style={[styles.stateButtonText, { color: theme.brandText }]}>
-                  Ver historial
-                </Text>
+                style={[styles.stateButton, { backgroundColor: '#D97706' }]}>
+                <Ionicons name="time-outline" size={14} color="#FFFFFF" />
+                <Text style={styles.stateButtonText}>Ver historial</Text>
               </Pressable>
             </View>
           ) : null}
@@ -297,19 +283,21 @@ export function InstructorDashboard() {
                   borderColor: theme.dangerBorder,
                 },
               ]}>
-              <Text style={[styles.stateTitle, { color: theme.danger }]}>
-                No se pudo consultar la clase activa
-              </Text>
-              <Text style={[styles.stateText, { color: theme.text }]}>
+              <View style={styles.stateTitleRow}>
+                <Ionicons name="wifi-outline" size={20} color={theme.danger} />
+                <Text style={[styles.stateTitle, { color: theme.dangerDark }]}>
+                  No se pudo consultar la clase activa
+                </Text>
+              </View>
+              <Text style={[styles.stateText, { color: theme.slate700 }]}>
                 {mensajeClase}
               </Text>
               <Pressable
                 accessibilityRole="button"
                 onPress={() => void cargarClase()}
-                style={[styles.stateButton, { backgroundColor: theme.brand }]}>
-                <Text style={[styles.stateButtonText, { color: theme.brandText }]}>
-                  Reintentar
-                </Text>
+                style={[styles.stateButton, { backgroundColor: theme.danger }]}>
+                <Ionicons name="refresh" size={14} color="#FFFFFF" />
+                <Text style={styles.stateButtonText}>Reintentar</Text>
               </Pressable>
             </View>
           ) : null}
@@ -318,7 +306,8 @@ export function InstructorDashboard() {
             <>
               <ClassSummaryCard
                 clase={clase}
-                resumenLabel={etiquetaResumen}
+                resumenTitulo="Aprendices registrados"
+                resumenValor={etiquetaResumen}
                 resumenDetalle={detalleResumen}
                 porcentaje={porcentaje}
                 resumenTone={tonoResumen}
@@ -333,14 +322,23 @@ export function InstructorDashboard() {
                       borderColor: theme.border,
                     },
                   ]}>
-                  <Text style={[styles.statLabel, { color: theme.textSecondary }]}>
-                    Aprendices en ficha
-                  </Text>
-                  <Text style={[styles.statValue, { color: theme.info }]}>
+                  <View style={styles.statTop}>
+                    <Text style={[styles.statLabel, { color: theme.textSecondary }]}>
+                      Aprendices en ficha
+                    </Text>
+                    <View
+                      style={[
+                        styles.statIcon,
+                        { backgroundColor: 'rgba(19,34,59,0.08)' },
+                      ]}>
+                      <Ionicons name="people-outline" size={15} color={theme.brand} />
+                    </View>
+                  </View>
+                  <Text style={[styles.statValue, { color: theme.brand }]}>
                     {aprendices.length}
                   </Text>
-                  <Text style={[styles.statHint, { color: theme.textSecondary }]}>
-                    Ficha {clase.ficha.codigo}
+                  <Text style={[styles.statHint, { color: theme.textMuted }]}>
+                    Matrícula de la ficha {clase.ficha.codigo}
                   </Text>
                 </View>
 
@@ -348,18 +346,28 @@ export function InstructorDashboard() {
                   style={[
                     styles.statCard,
                     {
-                      backgroundColor: theme.successSoft,
-                      borderColor: theme.successBorder,
+                      backgroundColor: theme.backgroundElement,
+                      borderColor: '#A7F3D0',
                     },
                   ]}>
-                  <Text style={[styles.statLabel, { color: theme.success }]}>
-                    Con puesto activo
-                  </Text>
-                  <Text style={[styles.statValue, { color: theme.success }]}>
+                  <View style={styles.statTop}>
+                    <Text style={[styles.statLabel, { color: theme.successDark }]}>
+                      Con puesto activo
+                    </Text>
+                    <View
+                      style={[styles.statIcon, { backgroundColor: theme.successSoft }]}>
+                      <Ionicons
+                        name="checkmark-circle-outline"
+                        size={15}
+                        color={theme.successDark}
+                      />
+                    </View>
+                  </View>
+                  <Text style={[styles.statValue, { color: theme.successDark }]}>
                     {registrados}
                   </Text>
-                  <Text style={[styles.statHint, { color: theme.textSecondary }]}>
-                    Registro abierto
+                  <Text style={[styles.statHint, { color: '#059669' }]}>
+                    Registro abierto en esta clase
                   </Text>
                 </View>
 
@@ -367,18 +375,28 @@ export function InstructorDashboard() {
                   style={[
                     styles.statCard,
                     {
-                      backgroundColor: theme.dangerSoft,
-                      borderColor: theme.dangerBorder,
+                      backgroundColor: theme.backgroundElement,
+                      borderColor: '#FECACA',
                     },
                   ]}>
-                  <Text style={[styles.statLabel, { color: theme.danger }]}>
-                    Pendientes
-                  </Text>
+                  <View style={styles.statTop}>
+                    <Text style={[styles.statLabel, { color: theme.danger }]}>
+                      Pendientes
+                    </Text>
+                    <View
+                      style={[styles.statIcon, { backgroundColor: theme.dangerSoft }]}>
+                      <Ionicons
+                        name="alert-circle-outline"
+                        size={15}
+                        color={theme.danger}
+                      />
+                    </View>
+                  </View>
                   <Text style={[styles.statValue, { color: theme.danger }]}>
                     {pendientes}
                   </Text>
-                  <Text style={[styles.statHint, { color: theme.textSecondary }]}>
-                    Sin registrar puesto
+                  <Text style={[styles.statHint, { color: '#EF4444' }]}>
+                    Sin registrar puesto aún
                   </Text>
                 </View>
 
@@ -390,21 +408,37 @@ export function InstructorDashboard() {
                       borderColor: theme.border,
                     },
                   ]}>
-                  <Text style={[styles.statLabel, { color: theme.textSecondary }]}>
-                    Equipos en uso
-                  </Text>
-                  <Text style={[styles.statValue, { color: theme.info }]}>
+                  <View style={styles.statTop}>
+                    <Text style={[styles.statLabel, { color: theme.textSecondary }]}>
+                      Equipos en uso
+                    </Text>
+                    <View
+                      style={[
+                        styles.statIcon,
+                        { backgroundColor: theme.backgroundSelected },
+                      ]}>
+                      <Ionicons
+                        name="layers-outline"
+                        size={15}
+                        color={theme.slate600}
+                      />
+                    </View>
+                  </View>
+                  <Text style={[styles.statValue, { color: theme.brand }]}>
                     {totalEquiposEnUso}
                   </Text>
-                  <Text style={[styles.statHint, { color: theme.textSecondary }]}>
-                    Activos vinculados
+                  <Text style={[styles.statHint, { color: theme.textMuted }]}>
+                    Activos vinculados a puestos abiertos
                   </Text>
                 </View>
               </View>
             </>
           ) : null}
 
-          <View style={styles.tabs}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.tabsContent}>
             <Pressable
               accessibilityRole="tab"
               accessibilityState={{ selected: pestana === 'seguimiento' }}
@@ -413,13 +447,16 @@ export function InstructorDashboard() {
                 styles.tab,
                 {
                   backgroundColor:
-                    pestana === 'seguimiento'
-                      ? theme.brand
-                      : theme.backgroundElement,
+                    pestana === 'seguimiento' ? theme.brand : theme.backgroundElement,
                   borderColor:
                     pestana === 'seguimiento' ? theme.brand : theme.border,
                 },
               ]}>
+              <Ionicons
+                name="people-outline"
+                size={15}
+                color={pestana === 'seguimiento' ? '#34D399' : theme.textSecondary}
+              />
               <Text
                 style={[
                   styles.tabText,
@@ -447,42 +484,45 @@ export function InstructorDashboard() {
                     pestana === 'historial' ? theme.brand : theme.border,
                 },
               ]}>
+              <Ionicons
+                name="time-outline"
+                size={15}
+                color={pestana === 'historial' ? '#34D399' : theme.textSecondary}
+              />
               <Text
                 style={[
                   styles.tabText,
                   {
                     color:
-                      pestana === 'historial'
-                        ? theme.brandText
-                        : theme.textSecondary,
+                      pestana === 'historial' ? theme.brandText : theme.textSecondary,
                   },
                 ]}>
-                Historial
+                Historial de Puestos
               </Text>
             </Pressable>
-          </View>
 
-          <Pressable
-            accessibilityRole="button"
-            disabled={refrescando}
-            onPress={() => void refrescarTodo()}
-            style={[
-              styles.refreshButton,
-              {
-                backgroundColor: theme.backgroundElement,
-                borderColor: theme.border,
-              },
-              refrescando && styles.disabled,
-            ]}>
-            {refrescando ? (
-              <ActivityIndicator color={theme.brand} size="small" />
-            ) : (
-              <Text style={[styles.refreshIcon, { color: theme.info }]}>↻</Text>
-            )}
-            <Text style={[styles.refreshText, { color: theme.textSecondary }]}>
-              {refrescando ? 'Actualizando...' : 'Actualizar'}
-            </Text>
-          </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={refrescando}
+              onPress={() => void refrescarTodo()}
+              style={[
+                styles.tab,
+                {
+                  backgroundColor: theme.backgroundElement,
+                  borderColor: theme.borderStrong,
+                },
+                refrescando && styles.disabled,
+              ]}>
+              {refrescando ? (
+                <ActivityIndicator color={theme.brand} size="small" />
+              ) : (
+                <Ionicons name="refresh" size={14} color={theme.brand} />
+              )}
+              <Text style={[styles.tabText, { color: theme.slate700 }]}>
+                {refrescando ? 'Actualizando...' : 'Actualizar datos'}
+              </Text>
+            </Pressable>
+          </ScrollView>
 
           {pestana === 'seguimiento' ? (
             <View style={styles.section}>
@@ -504,36 +544,54 @@ export function InstructorDashboard() {
                         styles.rosterSubtitle,
                         { color: theme.textSecondary },
                       ]}>
-                      En verde si mantienen un puesto registrado; en rojo si aún
-                      no lo registran.
+                      En verde si mantienen un puesto registrado en esta clase; en
+                      rojo si aún no lo registran.
                     </Text>
                   </View>
 
-                  <TextInput
-                    value={busqueda}
-                    onChangeText={setBusqueda}
-                    placeholder="Buscar por nombre, documento o equipo"
-                    placeholderTextColor={theme.placeholder}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    style={[
-                      styles.searchInput,
-                      {
-                        backgroundColor: theme.input,
-                        borderColor: theme.border,
-                        color: theme.text,
-                      },
-                    ]}
-                  />
+                  <View style={styles.searchWrap}>
+                    <Ionicons
+                      name="search-outline"
+                      size={15}
+                      color={theme.textMuted}
+                      style={styles.searchIcon}
+                    />
+                    <TextInput
+                      value={busqueda}
+                      onChangeText={setBusqueda}
+                      placeholder="Buscar por nombre, documento o código..."
+                      placeholderTextColor={theme.placeholder}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      style={[
+                        styles.searchInput,
+                        {
+                          backgroundColor: theme.input,
+                          borderColor: theme.border,
+                          color: theme.text,
+                        },
+                      ]}
+                    />
+                  </View>
 
                   {aprendices.length === 0 ? (
                     <View style={styles.emptyRoster}>
+                      <Ionicons
+                        name="people-outline"
+                        size={30}
+                        color={theme.slate300}
+                      />
                       <Text style={[styles.emptyTitle, { color: theme.text }]}>
                         La ficha no tiene aprendices matriculados.
                       </Text>
                     </View>
                   ) : aprendicesFiltrados.length === 0 ? (
                     <View style={styles.emptyRoster}>
+                      <Ionicons
+                        name="search-outline"
+                        size={30}
+                        color={theme.slate300}
+                      />
                       <Text style={[styles.emptyTitle, { color: theme.text }]}>
                         No hay aprendices que coincidan con la búsqueda.
                       </Text>
@@ -549,15 +607,8 @@ export function InstructorDashboard() {
                             style={[
                               styles.aprendizCard,
                               {
-                                backgroundColor: registrado
-                                  ? theme.successSoft
-                                  : theme.dangerSoft,
-                                borderColor: registrado
-                                  ? theme.successBorder
-                                  : theme.dangerBorder,
-                                borderLeftColor: registrado
-                                  ? theme.success
-                                  : theme.danger,
+                                backgroundColor: registrado ? '#F0FDF4' : '#FEF2F2',
+                                borderColor: registrado ? '#BBF7D0' : '#FECACA',
                               },
                             ]}>
                             <View style={styles.aprendizTop}>
@@ -565,10 +616,12 @@ export function InstructorDashboard() {
                                 style={[
                                   styles.aprendizAvatar,
                                   {
-                                    backgroundColor: theme.backgroundElement,
+                                    backgroundColor: registrado
+                                      ? theme.successSoft
+                                      : theme.dangerSoft,
                                     borderColor: registrado
-                                      ? theme.success
-                                      : theme.danger,
+                                      ? theme.successBorder
+                                      : theme.dangerBorder,
                                   },
                                 ]}>
                                 <Text
@@ -576,7 +629,7 @@ export function InstructorDashboard() {
                                     styles.aprendizAvatarText,
                                     {
                                       color: registrado
-                                        ? theme.success
+                                        ? theme.successDark
                                         : theme.danger,
                                     },
                                   ]}>
@@ -586,23 +639,22 @@ export function InstructorDashboard() {
 
                               <View style={styles.aprendizText}>
                                 <Text
-                                  style={[
-                                    styles.aprendizName,
-                                    { color: theme.text },
-                                  ]}>
+                                  numberOfLines={1}
+                                  style={[styles.aprendizName, { color: theme.text }]}>
                                   {nombreCompleto(aprendiz)}
                                 </Text>
                                 <Text
+                                  numberOfLines={1}
                                   style={[
                                     styles.aprendizMeta,
                                     { color: theme.textSecondary },
                                   ]}>
-                                  Doc. {aprendiz.documento}
+                                  Doc. {aprendiz.documento} · {aprendiz.email}
                                 </Text>
                               </View>
 
                               <StatusPill
-                                label={registrado ? 'Registrado' : 'Pendiente'}
+                                label={registrado ? 'Puesto registrado' : 'Pendiente'}
                                 tone={registrado ? 'success' : 'danger'}
                               />
                             </View>
@@ -612,7 +664,7 @@ export function InstructorDashboard() {
                                 <Text
                                   style={[
                                     styles.blockLabel,
-                                    { color: theme.textSecondary },
+                                    { color: theme.textMuted },
                                   ]}>
                                   Equipos vinculados
                                 </Text>
@@ -627,12 +679,16 @@ export function InstructorDashboard() {
                                           borderColor: theme.successBorder,
                                         },
                                       ]}>
+                                      <MaterialCommunityIcons
+                                        name={iconoEquipo(item.activo.tipo)}
+                                        size={12}
+                                        color={theme.brand}
+                                      />
                                       <Text
                                         style={[
                                           styles.chipText,
-                                          { color: theme.text },
+                                          { color: theme.brand },
                                         ]}>
-                                        {etiquetaTipoActivo(item.activo.tipo)}:{' '}
                                         {item.activo.codigo_barras}
                                       </Text>
                                     </View>
@@ -656,11 +712,9 @@ export function InstructorDashboard() {
                               </View>
                             ) : (
                               <Text
-                                style={[
-                                  styles.pendingText,
-                                  { color: theme.danger },
-                                ]}>
-                                Aún no registra puesto en esta clase.
+                                style={[styles.pendingText, { color: theme.danger }]}>
+                                Sin equipos vinculados · Aún no registra puesto en
+                                esta clase.
                               </Text>
                             )}
                           </View>
@@ -670,11 +724,26 @@ export function InstructorDashboard() {
                   )}
 
                   <View style={[styles.rosterFooter, { borderColor: theme.border }]}>
-                    <Text style={[styles.footerCount, { color: theme.success }]}>
-                      ● {registrados} registrados
-                    </Text>
-                    <Text style={[styles.footerCount, { color: theme.danger }]}>
-                      ● {pendientes} pendientes
+                    <View style={styles.footerCountRow}>
+                      <View style={styles.footerCount}>
+                        <View
+                          style={[styles.footerDot, { backgroundColor: theme.success }]}
+                        />
+                        <Text style={[styles.footerCountText, { color: '#047857' }]}>
+                          {registrados} registrados
+                        </Text>
+                      </View>
+                      <View style={styles.footerCount}>
+                        <View
+                          style={[styles.footerDot, { backgroundColor: theme.danger }]}
+                        />
+                        <Text style={[styles.footerCountText, { color: theme.danger }]}>
+                          {pendientes} pendientes
+                        </Text>
+                      </View>
+                    </View>
+                    <Text style={[styles.footerLive, { color: theme.textMuted }]}>
+                      Datos en vivo · clase #{clase.id_clase}
                     </Text>
                   </View>
                 </View>
@@ -685,14 +754,15 @@ export function InstructorDashboard() {
               <View style={styles.sectionHeader}>
                 <View style={styles.sectionHeaderText}>
                   <Text style={[styles.sectionTitle, { color: theme.text }]}>
-                    Historial de puestos impartidos
+                    Historial de Puestos Impartidos
                   </Text>
                   <Text
                     style={[
                       styles.sectionSubtitle,
                       { color: theme.textSecondary },
                     ]}>
-                    Registros reales de tus clases, con aprendiz, ambiente y equipos.
+                    Registros reales de las clases que has dictado, con aprendiz,
+                    ambiente y equipos.
                   </Text>
                 </View>
                 <Pressable
@@ -702,12 +772,14 @@ export function InstructorDashboard() {
                   style={[
                     styles.historyRefresh,
                     {
-                      backgroundColor: theme.backgroundSelected,
+                      backgroundColor: theme.backgroundElement,
                       borderColor: theme.border,
                     },
                     cargandoHistorial && styles.disabled,
                   ]}>
-                  <Text style={[styles.historyRefreshText, { color: theme.info }]}>
+                  <Ionicons name="refresh" size={13} color={theme.slate700} />
+                  <Text
+                    style={[styles.historyRefreshText, { color: theme.slate700 }]}>
                     {cargandoHistorial ? 'Cargando...' : 'Actualizar'}
                   </Text>
                 </Pressable>
@@ -742,78 +814,45 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     gap: Spacing.three,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-  },
-  avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: Spacing.three,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarText: {
-    fontSize: 15,
-    fontWeight: '900',
-  },
-  headerText: {
-    flex: 1,
-    minWidth: 0,
-    gap: 1,
-  },
-  eyebrow: {
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-  },
-  userName: {
-    fontSize: 16,
-    fontWeight: '900',
-  },
-  userMeta: {
-    fontSize: 10,
-    fontWeight: '600',
-  },
-  logoutButton: {
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: Spacing.two,
-    paddingVertical: 7,
-  },
-  logoutText: {
-    fontSize: 10,
-    fontWeight: '800',
-  },
   stateCard: {
     borderWidth: 1,
     borderRadius: Spacing.four,
     padding: Spacing.four,
     gap: Spacing.two,
   },
+  stateTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
   stateTitle: {
-    fontSize: 16,
+    flex: 1,
+    fontSize: 15,
     fontWeight: '900',
   },
   stateText: {
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 12,
+    lineHeight: 18,
     fontWeight: '600',
   },
   stateHint: {
-    fontSize: 11,
-    lineHeight: 16,
+    fontSize: 10,
+    lineHeight: 15,
+    fontWeight: '600',
   },
   stateButton: {
     alignSelf: 'flex-start',
-    borderRadius: Spacing.two,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: 10,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
     marginTop: Spacing.one,
   },
   stateButtonText: {
-    fontSize: 12,
+    color: '#FFFFFF',
+    fontSize: 11,
     fontWeight: '800',
   },
   statsGrid: {
@@ -825,56 +864,62 @@ const styles = StyleSheet.create({
     width: '48%',
     flexGrow: 1,
     borderWidth: 1,
-    borderRadius: Spacing.three,
+    borderRadius: 14,
     padding: Spacing.three,
     gap: 2,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.03,
+    shadowRadius: 6,
+    elevation: 1,
+  },
+  statTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 4,
   },
   statLabel: {
-    fontSize: 9,
+    flex: 1,
+    fontSize: 8,
     fontWeight: '800',
     letterSpacing: 0.4,
     textTransform: 'uppercase',
+  },
+  statIcon: {
+    width: 28,
+    height: 28,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   statValue: {
     fontSize: 26,
     fontWeight: '900',
     lineHeight: 32,
+    marginTop: 2,
   },
   statHint: {
-    fontSize: 9,
+    fontSize: 8,
+    lineHeight: 12,
     fontWeight: '600',
   },
-  tabs: {
-    flexDirection: 'row',
+  tabsContent: {
     gap: Spacing.two,
+    paddingBottom: 2,
   },
   tab: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: Spacing.three,
-    paddingVertical: Spacing.two + 2,
-    alignItems: 'center',
-  },
-  tabText: {
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  refreshButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.two,
+    gap: 6,
     borderWidth: 1,
-    borderRadius: Spacing.three,
-    paddingVertical: Spacing.two,
+    borderRadius: 12,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
   },
-  refreshIcon: {
-    fontSize: 15,
-    fontWeight: '900',
-  },
-  refreshText: {
+  tabText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   section: {
     gap: Spacing.three,
@@ -884,32 +929,49 @@ const styles = StyleSheet.create({
     borderRadius: Spacing.four,
     padding: Spacing.three,
     gap: Spacing.three,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 1,
   },
   rosterHeader: {
-    gap: 2,
+    gap: 3,
   },
   rosterTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '900',
   },
   rosterSubtitle: {
-    fontSize: 11,
-    lineHeight: 16,
+    fontSize: 10,
+    lineHeight: 15,
+    fontWeight: '500',
+  },
+  searchWrap: {
+    position: 'relative',
+    justifyContent: 'center',
+  },
+  searchIcon: {
+    position: 'absolute',
+    left: 10,
+    zIndex: 1,
   },
   searchInput: {
     borderWidth: 1,
-    borderRadius: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
-    fontSize: 12,
+    borderRadius: 10,
+    paddingLeft: 32,
+    paddingRight: 10,
+    paddingVertical: 9,
+    fontSize: 11,
     fontWeight: '600',
   },
   emptyRoster: {
     paddingVertical: Spacing.five,
     alignItems: 'center',
+    gap: Spacing.two,
   },
   emptyTitle: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
     textAlign: 'center',
   },
@@ -918,26 +980,25 @@ const styles = StyleSheet.create({
   },
   aprendizCard: {
     borderWidth: 1,
-    borderLeftWidth: 4,
-    borderRadius: Spacing.three,
+    borderRadius: 12,
     padding: Spacing.two,
     gap: Spacing.two,
   },
   aprendizTop: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: Spacing.two,
   },
   aprendizAvatar: {
-    width: 38,
-    height: 38,
-    borderRadius: Spacing.two,
+    width: 36,
+    height: 36,
+    borderRadius: 9,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   aprendizAvatarText: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '900',
   },
   aprendizText: {
@@ -946,19 +1007,19 @@ const styles = StyleSheet.create({
     gap: 1,
   },
   aprendizName: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '800',
   },
   aprendizMeta: {
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '600',
   },
   registroBlock: {
-    gap: Spacing.one,
-    paddingTop: Spacing.one,
+    gap: 4,
+    paddingTop: 2,
   },
   blockLabel: {
-    fontSize: 9,
+    fontSize: 8,
     fontWeight: '800',
     letterSpacing: 0.4,
     textTransform: 'uppercase',
@@ -966,38 +1027,58 @@ const styles = StyleSheet.create({
   chips: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: Spacing.one,
+    gap: 4,
   },
   chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: Spacing.two,
+    borderRadius: 7,
+    paddingHorizontal: 7,
     paddingVertical: 3,
   },
   chipText: {
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '700',
   },
   registroMeta: {
-    fontSize: 10,
-    lineHeight: 15,
+    fontSize: 9,
+    lineHeight: 14,
     fontWeight: '600',
   },
   pendingText: {
-    fontSize: 11,
+    fontSize: 10,
+    lineHeight: 15,
     fontWeight: '700',
   },
   rosterFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: Spacing.two,
     borderTopWidth: 1,
     paddingTop: Spacing.two,
+    gap: 5,
+  },
+  footerCountRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.three,
   },
   footerCount: {
-    fontSize: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  footerDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  footerCountText: {
+    fontSize: 9,
     fontWeight: '800',
+  },
+  footerLive: {
+    fontSize: 8,
+    fontWeight: '600',
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -1009,21 +1090,25 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   sectionTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '900',
   },
   sectionSubtitle: {
-    fontSize: 11,
-    lineHeight: 16,
+    fontSize: 10,
+    lineHeight: 15,
+    fontWeight: '500',
   },
   historyRefresh: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     borderWidth: 1,
-    borderRadius: Spacing.two,
+    borderRadius: 9,
     paddingHorizontal: Spacing.two,
-    paddingVertical: Spacing.two,
+    paddingVertical: 7,
   },
   historyRefreshText: {
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '800',
   },
   disabled: {

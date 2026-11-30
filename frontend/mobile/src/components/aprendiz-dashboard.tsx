@@ -1,3 +1,6 @@
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { StatusBar } from 'expo-status-bar';
+import type { ComponentProps } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -12,6 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AppHeader } from '@/components/app-header';
 import { ClassSummaryCard } from '@/components/class-summary-card';
 import { FeedbackBanner, type FeedbackTone } from '@/components/feedback-banner';
 import { HistoryList } from '@/components/history-list';
@@ -28,8 +32,6 @@ import {
   registrarPuestoMobile,
 } from '@/services/api';
 import {
-  iniciales,
-  nombreCompleto,
   normalizarTipoComponente,
   obtenerRegistroAbierto,
   type Activo,
@@ -43,18 +45,26 @@ import { formatearFechaHora, getErrorMessage } from '@/utils/format';
 type EstadoCarga = 'cargando' | 'listo' | 'sin-clase' | 'error';
 type Pestana = 'registro' | 'historial';
 type Banner = { tone: FeedbackTone; message: string } | null;
+type MciName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
 const SLOTS_BASE: ComponentePuesto[] = [
-  { tipo: 'monitor', etiqueta: 'Monitor', descripcion: 'Pantalla asignada al puesto' },
+  { tipo: 'monitor', etiqueta: 'Monitor Principal', descripcion: 'Pantalla asignada al puesto' },
   { tipo: 'teclado', etiqueta: 'Teclado', descripcion: 'Teclado USB del puesto' },
   { tipo: 'mouse', etiqueta: 'Mouse', descripcion: 'Ratón óptico del puesto' },
 ];
 
 const SLOT_TORRE: ComponentePuesto = {
   tipo: 'torre',
-  etiqueta: 'Torre',
+  etiqueta: 'Torre CPU',
   descripcion: 'Unidad central del computador',
 };
+
+function iconoComponente(tipo: TipoComponente): MciName {
+  if (tipo === 'teclado') return 'keyboard-outline';
+  if (tipo === 'mouse') return 'mouse';
+  if (tipo === 'torre') return 'desktop-tower-monitor';
+  return 'monitor';
+}
 
 export function AprendizDashboard() {
   const theme = useTheme();
@@ -305,8 +315,12 @@ export function AprendizDashboard() {
   return (
     <SafeAreaView
       edges={['top', 'left', 'right']}
-      style={[styles.safe, { backgroundColor: theme.background }]}>
+      style={[styles.safe, { backgroundColor: theme.brand }]}>
+      <StatusBar style="light" />
+      <AppHeader usuario={usuario} onLogout={() => void logout()} />
+
       <ScrollView
+        style={{ backgroundColor: theme.background }}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -318,41 +332,6 @@ export function AprendizDashboard() {
           />
         }>
         <View style={styles.content}>
-          <View style={styles.header}>
-            <View style={[styles.avatar, { backgroundColor: theme.brandSoft }]}>
-              <Text style={[styles.avatarText, { color: theme.info }]}>
-                {iniciales(usuario)}
-              </Text>
-            </View>
-            <View style={styles.headerText}>
-              <Text style={[styles.eyebrow, { color: theme.textSecondary }]}>
-                SIGEA · APRENDIZ
-              </Text>
-              <Text
-                numberOfLines={1}
-                style={[styles.userName, { color: theme.text }]}>
-                {nombreCompleto(usuario)}
-              </Text>
-              <Text style={[styles.userMeta, { color: theme.textSecondary }]}>
-                Documento {usuario?.documento ?? '—'}
-              </Text>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => void logout()}
-              style={[
-                styles.logoutButton,
-                {
-                  backgroundColor: theme.dangerSoft,
-                  borderColor: theme.dangerBorder,
-                },
-              ]}>
-              <Text style={[styles.logoutText, { color: theme.danger }]}>
-                Cerrar Sesión
-              </Text>
-            </Pressable>
-          </View>
-
           {banner ? (
             <FeedbackBanner
               tone={banner.tone}
@@ -386,23 +365,25 @@ export function AprendizDashboard() {
                   borderColor: theme.warningBorder,
                 },
               ]}>
-              <Text style={[styles.stateTitle, { color: theme.warning }]}>
-                No tienes una clase activa hoy
-              </Text>
-              <Text style={[styles.stateText, { color: theme.text }]}>
+              <View style={styles.stateTitleRow}>
+                <Ionicons name="calendar-outline" size={20} color={theme.warning} />
+                <Text style={[styles.stateTitle, { color: theme.warning }]}>
+                  No tienes una clase activa hoy
+                </Text>
+              </View>
+              <Text style={[styles.stateText, { color: theme.slate700 }]}>
                 {mensajeClase ||
                   'No tienes ninguna clase de formación activa en este momento.'}
               </Text>
-              <Text style={[styles.stateHint, { color: theme.textSecondary }]}>
+              <Text style={[styles.stateHint, { color: theme.warning }]}>
                 Puedes consultar tu historial de puestos y activos registrados.
               </Text>
               <Pressable
                 accessibilityRole="button"
                 onPress={() => setPestana('historial')}
-                style={[styles.stateButton, { backgroundColor: theme.brand }]}>
-                <Text style={[styles.stateButtonText, { color: theme.brandText }]}>
-                  Ver mi historial
-                </Text>
+                style={[styles.stateButton, { backgroundColor: '#D97706' }]}>
+                <Ionicons name="time-outline" size={14} color="#FFFFFF" />
+                <Text style={styles.stateButtonText}>Ver mi historial</Text>
               </Pressable>
             </View>
           ) : null}
@@ -416,19 +397,21 @@ export function AprendizDashboard() {
                   borderColor: theme.dangerBorder,
                 },
               ]}>
-              <Text style={[styles.stateTitle, { color: theme.danger }]}>
-                No se pudo consultar la clase activa
-              </Text>
-              <Text style={[styles.stateText, { color: theme.text }]}>
+              <View style={styles.stateTitleRow}>
+                <Ionicons name="wifi-outline" size={20} color={theme.danger} />
+                <Text style={[styles.stateTitle, { color: theme.dangerDark }]}>
+                  No se pudo consultar la clase activa
+                </Text>
+              </View>
+              <Text style={[styles.stateText, { color: theme.slate700 }]}>
                 {mensajeClase}
               </Text>
               <Pressable
                 accessibilityRole="button"
                 onPress={() => void cargarClase()}
-                style={[styles.stateButton, { backgroundColor: theme.brand }]}>
-                <Text style={[styles.stateButtonText, { color: theme.brandText }]}>
-                  Reintentar
-                </Text>
+                style={[styles.stateButton, { backgroundColor: theme.danger }]}>
+                <Ionicons name="refresh" size={14} color="#FFFFFF" />
+                <Text style={styles.stateButtonText}>Reintentar</Text>
               </Pressable>
             </View>
           ) : null}
@@ -436,14 +419,18 @@ export function AprendizDashboard() {
           {clase ? (
             <ClassSummaryCard
               clase={clase}
-              resumenLabel={etiquetaResumen}
+              resumenTitulo="Estado del puesto"
+              resumenValor={etiquetaResumen}
               resumenDetalle={detalleResumen}
               porcentaje={progreso}
               resumenTone={tonoResumen}
             />
           ) : null}
 
-          <View style={styles.tabs}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.tabsContent}>
             <Pressable
               accessibilityRole="tab"
               accessibilityState={{ selected: pestana === 'registro' }}
@@ -457,6 +444,11 @@ export function AprendizDashboard() {
                     pestana === 'registro' ? theme.brand : theme.border,
                 },
               ]}>
+              <Ionicons
+                name="checkbox-outline"
+                size={15}
+                color={pestana === 'registro' ? '#34D399' : theme.textSecondary}
+              />
               <Text
                 style={[
                   styles.tabText,
@@ -465,7 +457,7 @@ export function AprendizDashboard() {
                       pestana === 'registro' ? theme.brandText : theme.textSecondary,
                   },
                 ]}>
-                Registro de puesto
+                Registro de Puesto Actual
               </Text>
             </Pressable>
 
@@ -482,6 +474,11 @@ export function AprendizDashboard() {
                     pestana === 'historial' ? theme.brand : theme.border,
                 },
               ]}>
+              <Ionicons
+                name="time-outline"
+                size={15}
+                color={pestana === 'historial' ? '#34D399' : theme.textSecondary}
+              />
               <Text
                 style={[
                   styles.tabText,
@@ -490,32 +487,33 @@ export function AprendizDashboard() {
                       pestana === 'historial' ? theme.brandText : theme.textSecondary,
                   },
                 ]}>
-                Mi historial
+                Mi Historial de Puestos
               </Text>
             </Pressable>
-          </View>
 
-          <Pressable
-            accessibilityRole="button"
-            disabled={refrescando}
-            onPress={() => void recargar()}
-            style={[
-              styles.refreshButton,
-              {
-                backgroundColor: theme.backgroundElement,
-                borderColor: theme.border,
-              },
-              refrescando && styles.disabled,
-            ]}>
-            {refrescando ? (
-              <ActivityIndicator color={theme.brand} size="small" />
-            ) : (
-              <Text style={[styles.refreshIcon, { color: theme.info }]}>↻</Text>
-            )}
-            <Text style={[styles.refreshText, { color: theme.textSecondary }]}>
-              {refrescando ? 'Actualizando...' : 'Actualizar datos'}
-            </Text>
-          </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={refrescando}
+              onPress={() => void recargar()}
+              style={[
+                styles.tab,
+                styles.refreshTab,
+                {
+                  backgroundColor: theme.backgroundElement,
+                  borderColor: theme.borderStrong,
+                },
+                refrescando && styles.disabled,
+              ]}>
+              {refrescando ? (
+                <ActivityIndicator color={theme.brand} size="small" />
+              ) : (
+                <Ionicons name="refresh" size={14} color={theme.brand} />
+              )}
+              <Text style={[styles.tabText, { color: theme.slate700 }]}>
+                {refrescando ? 'Actualizando...' : 'Actualizar datos'}
+              </Text>
+            </Pressable>
+          </ScrollView>
 
           {pestana === 'registro' ? (
             <View style={styles.section}>
@@ -523,29 +521,63 @@ export function AprendizDashboard() {
                 <>
                   <View
                     style={[
-                      styles.infoBox,
+                      styles.instructions,
                       {
-                        backgroundColor: theme.brandSoft,
-                        borderColor: theme.info,
+                        backgroundColor: 'rgba(19,34,59,0.05)',
+                        borderColor: 'rgba(19,34,59,0.22)',
                       },
                     ]}>
-                    <Text style={[styles.infoTitle, { color: theme.info }]}>
-                      {listos} / {totalSlots} componentes vinculados
-                    </Text>
-                    <Text style={[styles.infoText, { color: theme.textSecondary }]}>
-                      Vincula el monitor, teclado y mouse
-                      {clase.ambiente.tiene_torre ? ' y la torre' : ''} de tu puesto.
-                      Puedes escanear el código o escribirlo manualmente.
-                    </Text>
+                    <View style={styles.instructionsTextRow}>
+                      <Ionicons name="qr-code-outline" size={18} color={theme.brand} />
+                      <Text style={[styles.instructionsText, { color: theme.brand }]}>
+                        <Text style={styles.instructionsStrong}>Instrucciones: </Text>
+                        vincula el monitor, teclado, mouse
+                        {clase.ambiente.tiene_torre ? ' y torre' : ''} de tu puesto.
+                        Puedes digitar el código de barras o escanearlo con la cámara.
+                      </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.counterBadge,
+                        {
+                          backgroundColor: theme.backgroundElement,
+                          borderColor: 'rgba(19,34,59,0.22)',
+                        },
+                      ]}>
+                      <Text style={[styles.counterText, { color: theme.brand }]}>
+                        {listos} / {totalSlots}
+                      </Text>
+                    </View>
                   </View>
 
                   {estaEnUso && registroActivo ? (
-                    <FeedbackBanner
-                      tone="success"
-                      message={`Puesto activo desde ${formatearFechaHora(
-                        registroActivo.fecha_hora_registro,
-                      )}. Los equipos ya están vinculados a tu nombre.`}
-                    />
+                    <View
+                      style={[
+                        styles.activeBanner,
+                        {
+                          backgroundColor: '#ECFDF5',
+                          borderColor: theme.successBorder,
+                        },
+                      ]}>
+                      <Ionicons
+                        name="shield-checkmark"
+                        size={22}
+                        color={theme.successDark}
+                      />
+                      <View style={styles.activeBannerText}>
+                        <Text style={[styles.activeTitle, { color: theme.successDark }]}>
+                          Puesto de trabajo activo
+                        </Text>
+                        <Text style={[styles.activeDetail, { color: theme.slate700 }]}>
+                          Registro #{registroActivo.id_registro} iniciado el{' '}
+                          {formatearFechaHora(registroActivo.fecha_hora_registro)}. Los
+                          equipos ya están vinculados a tu nombre.
+                        </Text>
+                      </View>
+                      <View style={styles.activeBadge}>
+                        <Text style={styles.activeBadgeText}>En uso</Text>
+                      </View>
+                    </View>
                   ) : null}
 
                   {slots.map((slot) => {
@@ -561,15 +593,35 @@ export function AprendizDashboard() {
                           styles.slotCard,
                           {
                             backgroundColor: theme.backgroundElement,
-                            borderColor: estaListo
-                              ? theme.successBorder
-                              : theme.dangerBorder,
-                            borderLeftColor: estaListo
-                              ? theme.success
-                              : theme.danger,
+                            borderColor: estaListo ? theme.successBorder : theme.border,
                           },
                         ]}>
-                        <View style={styles.slotHeader}>
+                        <View style={styles.slotTop}>
+                          <StatusPill
+                            label={estaListo ? 'Vinculado' : 'Pendiente'}
+                            tone={estaListo ? 'success' : 'danger'}
+                          />
+                          <Text style={[styles.slotType, { color: theme.textMuted }]}>
+                            {slot.tipo.toUpperCase()}
+                          </Text>
+                        </View>
+
+                        <View style={styles.slotMain}>
+                          <View
+                            style={[
+                              styles.slotIconBox,
+                              {
+                                backgroundColor: estaListo
+                                  ? '#ECFDF5'
+                                  : theme.backgroundSelected,
+                              },
+                            ]}>
+                            <MaterialCommunityIcons
+                              name={iconoComponente(slot.tipo)}
+                              size={26}
+                              color={estaListo ? theme.successDark : theme.slate600}
+                            />
+                          </View>
                           <View style={styles.slotTitleBlock}>
                             <Text style={[styles.slotTitle, { color: theme.text }]}>
                               {slot.etiqueta}
@@ -582,154 +634,173 @@ export function AprendizDashboard() {
                               {slot.descripcion}
                             </Text>
                           </View>
-                          <StatusPill
-                            label={estaListo ? 'Registrado' : 'Pendiente'}
-                            tone={estaListo ? 'success' : 'danger'}
-                          />
                         </View>
 
-                        {activoVinculado ? (
-                          <View
-                            style={[
-                              styles.assetBlock,
-                              {
-                                backgroundColor: theme.backgroundSelected,
-                                borderColor: theme.border,
-                              },
-                            ]}>
-                            <View style={styles.assetRow}>
+                        <View style={[styles.slotDivider, { borderColor: theme.border }]}>
+                          {activoVinculado ? (
+                            <View style={styles.assetBlock}>
+                              <View style={styles.assetRow}>
+                                <Text
+                                  style={[
+                                    styles.assetLabel,
+                                    { color: theme.textSecondary },
+                                  ]}>
+                                  Código
+                                </Text>
+                                <Text
+                                  style={[
+                                    styles.assetValue,
+                                    styles.mono,
+                                    { color: theme.brand },
+                                  ]}>
+                                  {activoVinculado.codigo_barras}
+                                </Text>
+                              </View>
+                              <View style={styles.assetRow}>
+                                <Text
+                                  style={[
+                                    styles.assetLabel,
+                                    { color: theme.textSecondary },
+                                  ]}>
+                                  Marca
+                                </Text>
+                                <Text
+                                  style={[styles.assetValue, { color: theme.text }]}>
+                                  {activoVinculado.marca || 'N/D'}
+                                </Text>
+                              </View>
+                              <View style={styles.assetRow}>
+                                <Text
+                                  style={[
+                                    styles.assetLabel,
+                                    { color: theme.textSecondary },
+                                  ]}>
+                                  Serial
+                                </Text>
+                                <Text
+                                  style={[
+                                    styles.assetValue,
+                                    styles.mono,
+                                    { color: theme.textSecondary },
+                                  ]}>
+                                  {activoVinculado.serial || 'N/D'}
+                                </Text>
+                              </View>
+                              <View style={styles.linkedRow}>
+                                <Ionicons
+                                  name="checkmark-circle"
+                                  size={14}
+                                  color={theme.successDark}
+                                />
+                                <Text
+                                  style={[
+                                    styles.linkedText,
+                                    { color: theme.successDark },
+                                  ]}>
+                                  Componente vinculado al puesto
+                                </Text>
+                              </View>
+                            </View>
+                          ) : codigoLocal ? (
+                            <View style={styles.codeBlock}>
+                              <View style={styles.linkedRow}>
+                                <Ionicons
+                                  name="checkmark-circle"
+                                  size={14}
+                                  color={theme.successDark}
+                                />
+                                <Text
+                                  style={[
+                                    styles.linkedText,
+                                    { color: theme.successDark },
+                                  ]}>
+                                  Código vinculado
+                                </Text>
+                              </View>
                               <Text
                                 style={[
-                                  styles.assetLabel,
-                                  { color: theme.textSecondary },
+                                  styles.codeText,
+                                  styles.mono,
+                                  { color: theme.text },
                                 ]}>
-                                Código
-                              </Text>
-                              <Text style={[styles.assetValue, { color: theme.text }]}>
-                                {activoVinculado.codigo_barras}
-                              </Text>
-                            </View>
-                            <View style={styles.assetRow}>
-                              <Text
-                                style={[
-                                  styles.assetLabel,
-                                  { color: theme.textSecondary },
-                                ]}>
-                                Marca
-                              </Text>
-                              <Text style={[styles.assetValue, { color: theme.text }]}>
-                                {activoVinculado.marca || 'N/D'}
-                              </Text>
-                            </View>
-                            <View style={styles.assetRow}>
-                              <Text
-                                style={[
-                                  styles.assetLabel,
-                                  { color: theme.textSecondary },
-                                ]}>
-                                Serial
-                              </Text>
-                              <Text style={[styles.assetValue, { color: theme.text }]}>
-                                {activoVinculado.serial || 'N/D'}
-                              </Text>
-                            </View>
-                          </View>
-                        ) : codigoLocal ? (
-                          <View style={styles.codeBlock}>
-                            <View style={styles.codeTop}>
-                              <Text style={[styles.codeText, { color: theme.text }]}>
                                 {codigoLocal}
                               </Text>
                               <Pressable
                                 accessibilityRole="button"
                                 onPress={() => quitarCodigo(slot.tipo)}
-                                hitSlop={8}>
+                                hitSlop={8}
+                                style={styles.removeRow}>
+                                <Ionicons
+                                  name="trash-outline"
+                                  size={13}
+                                  color={theme.danger}
+                                />
                                 <Text
-                                  style={[
-                                    styles.removeText,
-                                    { color: theme.danger },
-                                  ]}>
-                                  Quitar
+                                  style={[styles.removeText, { color: theme.danger }]}>
+                                  Quitar y cambiar
                                 </Text>
                               </Pressable>
                             </View>
+                          ) : estaEnUso ? (
                             <Text
                               style={[
                                 styles.slotDescription,
                                 { color: theme.textSecondary },
                               ]}>
-                              Código listo para confirmar.
+                              Este componente no aparece vinculado al registro activo.
                             </Text>
-                          </View>
-                        ) : estaEnUso ? (
-                          <Text
-                            style={[
-                              styles.slotDescription,
-                              { color: theme.textSecondary },
-                            ]}>
-                            Este componente no aparece vinculado al registro activo.
-                          </Text>
-                        ) : (
-                          <View style={styles.slotForm}>
-                            <TextInput
-                              value={borradores[slot.tipo] ?? ''}
-                              onChangeText={(valor) => {
-                                setBorradores((prev) => ({
-                                  ...prev,
-                                  [slot.tipo]: valor,
-                                }));
-                                if (errorSlot) {
-                                  setErroresSlot((prev) => ({
-                                    ...prev,
-                                    [slot.tipo]: undefined,
-                                  }));
-                                }
-                              }}
-                              onSubmitEditing={() =>
-                                vincularCodigo(slot.tipo, borradores[slot.tipo] ?? '')
-                              }
-                              placeholder="Código de barras"
-                              placeholderTextColor={theme.placeholder}
-                              autoCapitalize="none"
-                              autoCorrect={false}
-                              returnKeyType="done"
-                              style={[
-                                styles.input,
-                                {
-                                  backgroundColor: theme.input,
-                                  borderColor: errorSlot
-                                    ? theme.danger
-                                    : theme.border,
-                                  color: theme.text,
-                                },
-                              ]}
-                            />
-                            {errorSlot ? (
-                              <Text
-                                style={[
-                                  styles.inputError,
-                                  { color: theme.danger },
-                                ]}>
-                                {errorSlot}
-                              </Text>
-                            ) : null}
-
-                            <View style={styles.slotActions}>
-                              <Pressable
-                                accessibilityRole="button"
-                                onPress={() => setEscaneando(slot.tipo)}
-                                style={[
-                                  styles.scanButton,
-                                  { backgroundColor: theme.brand },
-                                ]}>
-                                <Text
+                          ) : (
+                            <View style={styles.slotForm}>
+                              <View style={styles.inputWrap}>
+                                <Ionicons
+                                  name="barcode-outline"
+                                  size={15}
+                                  color={theme.textMuted}
+                                  style={styles.inputIcon}
+                                />
+                                <TextInput
+                                  value={borradores[slot.tipo] ?? ''}
+                                  onChangeText={(valor) => {
+                                    setBorradores((prev) => ({
+                                      ...prev,
+                                      [slot.tipo]: valor,
+                                    }));
+                                    if (errorSlot) {
+                                      setErroresSlot((prev) => ({
+                                        ...prev,
+                                        [slot.tipo]: undefined,
+                                      }));
+                                    }
+                                  }}
+                                  onSubmitEditing={() =>
+                                    vincularCodigo(
+                                      slot.tipo,
+                                      borradores[slot.tipo] ?? '',
+                                    )
+                                  }
+                                  placeholder="Código de barras"
+                                  placeholderTextColor={theme.placeholder}
+                                  autoCapitalize="none"
+                                  autoCorrect={false}
+                                  returnKeyType="done"
                                   style={[
-                                    styles.scanButtonText,
-                                    { color: theme.brandText },
-                                  ]}>
-                                  Escanear
+                                    styles.input,
+                                    {
+                                      backgroundColor: theme.input,
+                                      borderColor: errorSlot
+                                        ? theme.dangerBorder
+                                        : theme.inputBorder,
+                                      color: theme.text,
+                                    },
+                                  ]}
+                                />
+                              </View>
+                              {errorSlot ? (
+                                <Text
+                                  style={[styles.inputError, { color: theme.danger }]}>
+                                  {errorSlot}
                                 </Text>
-                              </Pressable>
+                              ) : null}
 
                               <Pressable
                                 accessibilityRole="button"
@@ -739,24 +810,48 @@ export function AprendizDashboard() {
                                     borradores[slot.tipo] ?? '',
                                   )
                                 }
-                                style={[
-                                  styles.addButton,
-                                  {
-                                    backgroundColor: theme.backgroundSelected,
-                                    borderColor: theme.border,
-                                  },
+                                style={({ pressed }) => [
+                                  styles.linkButton,
+                                  { backgroundColor: theme.brand },
+                                  pressed && styles.pressed,
                                 ]}>
+                                <Ionicons
+                                  name="link-outline"
+                                  size={15}
+                                  color="#FFFFFF"
+                                />
+                                <Text style={styles.linkButtonText}>
+                                  Vincular código
+                                </Text>
+                              </Pressable>
+
+                              <Pressable
+                                accessibilityRole="button"
+                                onPress={() => setEscaneando(slot.tipo)}
+                                style={({ pressed }) => [
+                                  styles.scanButton,
+                                  {
+                                    backgroundColor: theme.backgroundElement,
+                                    borderColor: theme.brand,
+                                  },
+                                  pressed && styles.pressed,
+                                ]}>
+                                <Ionicons
+                                  name="camera-outline"
+                                  size={16}
+                                  color={theme.brand}
+                                />
                                 <Text
                                   style={[
-                                    styles.addButtonText,
-                                    { color: theme.text },
+                                    styles.scanButtonText,
+                                    { color: theme.brand },
                                   ]}>
-                                  Agregar código
+                                  Escanear con cámara
                                 </Text>
                               </Pressable>
                             </View>
-                          </View>
-                        )}
+                          )}
+                        </View>
                       </View>
                     );
                   })}
@@ -765,42 +860,86 @@ export function AprendizDashboard() {
                     style={[
                       styles.confirmCard,
                       {
-                        backgroundColor: theme.backgroundElement,
+                        backgroundColor: theme.surfaceMuted,
                         borderColor: theme.border,
                       },
                     ]}>
-                    <Text style={[styles.confirmTitle, { color: theme.text }]}>
-                      {estaEnUso ? 'Tu puesto está en uso' : 'Confirmación del puesto'}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.confirmText,
-                        { color: theme.textSecondary },
-                      ]}>
-                      {estaEnUso
-                        ? 'Al finalizar, los equipos quedarán disponibles y se cerrará tu registro en la clase.'
-                        : 'El backend valida que los componentes existan, estén disponibles y correspondan al ambiente de la clase.'}
-                    </Text>
+                    <View style={styles.confirmHeader}>
+                      <View style={styles.confirmTextBlock}>
+                        <Text style={[styles.confirmTitle, { color: theme.text }]}>
+                          {estaEnUso
+                            ? 'Tu puesto está en uso'
+                            : 'Confirmación del puesto'}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.confirmText,
+                            { color: theme.textSecondary },
+                          ]}>
+                          {estaEnUso
+                            ? 'Al finalizar, los equipos quedarán disponibles y se cerrará tu registro en la clase.'
+                            : 'El sistema valida que los componentes existan, estén disponibles y correspondan al ambiente de la clase.'}
+                        </Text>
+                      </View>
+                      {estaEnUso ? (
+                        <View style={styles.inUseBadge}>
+                          <Text style={styles.inUseBadgeText}>En uso</Text>
+                        </View>
+                      ) : null}
+                    </View>
 
                     {estaEnUso ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        disabled={finalizando}
-                        onPress={confirmarFinalizacion}
-                        style={[
-                          styles.primaryButton,
-                          { backgroundColor: theme.success },
-                          finalizando && styles.disabled,
-                        ]}>
-                        {finalizando ? (
-                          <ActivityIndicator color="#FFFFFF" size="small" />
-                        ) : null}
-                        <Text style={styles.primaryButtonText}>
-                          {finalizando
-                            ? 'Finalizando...'
-                            : 'Finalizar y Entregar Puesto'}
-                        </Text>
-                      </Pressable>
+                      <View style={styles.confirmActions}>
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={finalizando}
+                          onPress={() => void recargar()}
+                          style={[
+                            styles.secondaryButton,
+                            {
+                              backgroundColor: theme.backgroundElement,
+                              borderColor: theme.borderStrong,
+                            },
+                          ]}>
+                          <Ionicons
+                            name="refresh"
+                            size={14}
+                            color={theme.slate700}
+                          />
+                          <Text
+                            style={[
+                              styles.secondaryButtonText,
+                              { color: theme.slate700 },
+                            ]}>
+                            Refrescar puesto
+                          </Text>
+                        </Pressable>
+
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={finalizando}
+                          onPress={confirmarFinalizacion}
+                          style={[
+                            styles.primaryButton,
+                            { backgroundColor: '#059669' },
+                            finalizando && styles.disabled,
+                          ]}>
+                          {finalizando ? (
+                            <ActivityIndicator color="#FFFFFF" size="small" />
+                          ) : (
+                            <Ionicons
+                              name="checkmark-done"
+                              size={16}
+                              color="#FFFFFF"
+                            />
+                          )}
+                          <Text style={styles.primaryButtonText}>
+                            {finalizando
+                              ? 'Finalizando...'
+                              : 'Finalizar y Entregar Puesto'}
+                          </Text>
+                        </Pressable>
+                      </View>
                     ) : (
                       <Pressable
                         accessibilityRole="button"
@@ -811,14 +950,25 @@ export function AprendizDashboard() {
                           {
                             backgroundColor:
                               puestoCompleto && !registrando
-                                ? theme.success
+                                ? '#059669'
                                 : theme.backgroundSelected,
                           },
                           (!puestoCompleto || registrando) && styles.disabled,
                         ]}>
                         {registrando ? (
-                          <ActivityIndicator color="#FFFFFF" size="small" />
-                        ) : null}
+                          <ActivityIndicator
+                            color="#FFFFFF"
+                            size="small"
+                          />
+                        ) : (
+                          <Ionicons
+                            name="checkmark-circle-outline"
+                            size={16}
+                            color={
+                              puestoCompleto ? '#FFFFFF' : theme.textSecondary
+                            }
+                          />
+                        )}
                         <Text
                           style={[
                             styles.primaryButtonText,
@@ -844,7 +994,7 @@ export function AprendizDashboard() {
               <View style={styles.sectionHeader}>
                 <View style={styles.sectionHeaderText}>
                   <Text style={[styles.sectionTitle, { color: theme.text }]}>
-                    Mi historial de puestos
+                    Historial de Puestos y Activos
                   </Text>
                   <Text
                     style={[
@@ -862,12 +1012,21 @@ export function AprendizDashboard() {
                   style={[
                     styles.historyRefresh,
                     {
-                      backgroundColor: theme.backgroundSelected,
+                      backgroundColor: theme.backgroundElement,
                       borderColor: theme.border,
                     },
                     cargandoHistorial && styles.disabled,
                   ]}>
-                  <Text style={[styles.historyRefreshText, { color: theme.info }]}>
+                  <Ionicons
+                    name="refresh"
+                    size={13}
+                    color={theme.slate700}
+                  />
+                  <Text
+                    style={[
+                      styles.historyRefreshText,
+                      { color: theme.slate700 },
+                    ]}>
                     {cargandoHistorial ? 'Cargando...' : 'Actualizar'}
                   </Text>
                 </Pressable>
@@ -913,159 +1072,191 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     gap: Spacing.three,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-  },
-  avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: Spacing.three,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarText: {
-    fontSize: 15,
-    fontWeight: '900',
-  },
-  headerText: {
-    flex: 1,
-    minWidth: 0,
-    gap: 1,
-  },
-  eyebrow: {
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-  },
-  userName: {
-    fontSize: 16,
-    fontWeight: '900',
-  },
-  userMeta: {
-    fontSize: 10,
-    fontWeight: '600',
-  },
-  logoutButton: {
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: Spacing.two,
-    paddingVertical: 7,
-  },
-  logoutText: {
-    fontSize: 10,
-    fontWeight: '800',
-  },
   stateCard: {
     borderWidth: 1,
     borderRadius: Spacing.four,
     padding: Spacing.four,
     gap: Spacing.two,
   },
+  stateTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
   stateTitle: {
-    fontSize: 16,
+    flex: 1,
+    fontSize: 15,
     fontWeight: '900',
   },
   stateText: {
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 12,
+    lineHeight: 18,
     fontWeight: '600',
   },
   stateHint: {
-    fontSize: 11,
-    lineHeight: 16,
+    fontSize: 10,
+    lineHeight: 15,
+    fontWeight: '600',
   },
   stateButton: {
     alignSelf: 'flex-start',
-    borderRadius: Spacing.two,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: 10,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
     marginTop: Spacing.one,
   },
   stateButtonText: {
-    fontSize: 12,
+    color: '#FFFFFF',
+    fontSize: 11,
     fontWeight: '800',
   },
-  tabs: {
-    flexDirection: 'row',
+  tabsContent: {
     gap: Spacing.two,
+    paddingBottom: 2,
   },
   tab: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: Spacing.three,
-    paddingVertical: Spacing.two + 2,
-    alignItems: 'center',
-  },
-  tabText: {
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  refreshButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.two,
+    gap: 6,
     borderWidth: 1,
-    borderRadius: Spacing.three,
-    paddingVertical: Spacing.two,
+    borderRadius: 12,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
   },
-  refreshIcon: {
-    fontSize: 15,
-    fontWeight: '900',
+  refreshTab: {
+    borderStyle: 'solid',
   },
-  refreshText: {
+  tabText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   section: {
     gap: Spacing.three,
   },
-  infoBox: {
+  instructions: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: Spacing.three,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  instructionsTextRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.two,
+  },
+  instructionsText: {
+    flex: 1,
+    fontSize: 11,
+    lineHeight: 16,
+    fontWeight: '500',
+  },
+  instructionsStrong: {
+    fontWeight: '900',
+  },
+  counterBadge: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  counterText: {
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  activeBanner: {
     borderWidth: 1,
     borderRadius: Spacing.three,
     padding: Spacing.three,
-    gap: Spacing.one,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.two,
   },
-  infoTitle: {
+  activeBannerText: {
+    flex: 1,
+    gap: 2,
+  },
+  activeTitle: {
     fontSize: 13,
     fontWeight: '900',
   },
-  infoText: {
-    fontSize: 11,
-    lineHeight: 16,
+  activeDetail: {
+    fontSize: 10,
+    lineHeight: 15,
+    fontWeight: '500',
+  },
+  activeBadge: {
+    backgroundColor: '#10B981',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  activeBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
   },
   slotCard: {
     borderWidth: 1,
-    borderLeftWidth: 4,
     borderRadius: Spacing.four,
     padding: Spacing.three,
     gap: Spacing.three,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 1,
   },
-  slotHeader: {
+  slotTop: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.two,
+  },
+  slotType: {
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
+  },
+  slotMain: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  slotIconBox: {
+    width: 52,
+    height: 52,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   slotTitleBlock: {
     flex: 1,
     gap: 2,
   },
   slotTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '900',
   },
   slotDescription: {
-    fontSize: 11,
-    lineHeight: 16,
+    fontSize: 10,
+    lineHeight: 15,
+    fontWeight: '500',
+  },
+  slotDivider: {
+    borderTopWidth: 1,
+    paddingTop: Spacing.two,
   },
   assetBlock: {
-    borderWidth: 1,
-    borderRadius: Spacing.two,
-    padding: Spacing.two,
-    gap: Spacing.one,
+    gap: 5,
   },
   assetRow: {
     flexDirection: 'row',
@@ -1073,102 +1264,168 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   assetLabel: {
-    width: 54,
-    fontSize: 10,
+    width: 50,
+    fontSize: 9,
     fontWeight: '800',
     textTransform: 'uppercase',
     letterSpacing: 0.4,
+    paddingTop: 1,
   },
   assetValue: {
     flex: 1,
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
   },
-  codeBlock: {
-    gap: Spacing.one,
+  mono: {
+    fontFamily: 'monospace',
   },
-  codeTop: {
+  linkedRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.two,
+    gap: 5,
+    marginTop: 2,
+  },
+  linkedText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  codeBlock: {
+    gap: 4,
   },
   codeText: {
-    flex: 1,
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '800',
-    letterSpacing: 0.4,
+    letterSpacing: 0.3,
+  },
+  removeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    alignSelf: 'flex-start',
+    marginTop: 2,
   },
   removeText: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '800',
   },
   slotForm: {
     gap: Spacing.two,
   },
+  inputWrap: {
+    position: 'relative',
+    justifyContent: 'center',
+  },
+  inputIcon: {
+    position: 'absolute',
+    left: 10,
+    zIndex: 1,
+  },
   input: {
     borderWidth: 1,
-    borderRadius: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
-    fontSize: 13,
+    borderRadius: 10,
+    paddingLeft: 32,
+    paddingRight: 10,
+    paddingVertical: 9,
+    fontSize: 12,
     fontWeight: '700',
   },
   inputError: {
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '700',
   },
-  slotActions: {
+  linkButton: {
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
     flexDirection: 'row',
-    gap: Spacing.two,
+    gap: 6,
+  },
+  linkButtonText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '800',
   },
   scanButton: {
-    flex: 1,
-    borderRadius: Spacing.two,
-    paddingVertical: Spacing.two,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingVertical: 9,
     alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 6,
   },
   scanButtonText: {
     fontSize: 11,
     fontWeight: '800',
   },
-  addButton: {
-    flex: 1.4,
-    borderWidth: 1,
-    borderRadius: Spacing.two,
-    paddingVertical: Spacing.two,
-    alignItems: 'center',
-  },
-  addButtonText: {
-    fontSize: 11,
-    fontWeight: '800',
+  pressed: {
+    opacity: 0.82,
   },
   confirmCard: {
     borderWidth: 1,
     borderRadius: Spacing.four,
     padding: Spacing.three,
+    gap: Spacing.three,
+  },
+  confirmHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     gap: Spacing.two,
   },
+  confirmTextBlock: {
+    flex: 1,
+    gap: 3,
+  },
   confirmTitle: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '900',
   },
   confirmText: {
-    fontSize: 11,
-    lineHeight: 16,
+    fontSize: 10,
+    lineHeight: 15,
+    fontWeight: '500',
   },
-  primaryButton: {
-    flexDirection: 'row',
+  inUseBadge: {
+    backgroundColor: '#10B981',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  inUseBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+  },
+  confirmActions: {
+    gap: Spacing.two,
+  },
+  secondaryButton: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingVertical: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.two,
-    borderRadius: Spacing.three,
-    paddingVertical: Spacing.three,
-    marginTop: Spacing.one,
+    flexDirection: 'row',
+    gap: 6,
+  },
+  secondaryButtonText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  primaryButton: {
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 6,
   },
   primaryButtonText: {
     color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '900',
   },
   disabled: {
@@ -1184,21 +1441,25 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   sectionTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '900',
   },
   sectionSubtitle: {
-    fontSize: 11,
-    lineHeight: 16,
+    fontSize: 10,
+    lineHeight: 15,
+    fontWeight: '500',
   },
   historyRefresh: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     borderWidth: 1,
-    borderRadius: Spacing.two,
+    borderRadius: 9,
     paddingHorizontal: Spacing.two,
-    paddingVertical: Spacing.two,
+    paddingVertical: 7,
   },
   historyRefreshText: {
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '800',
   },
 });

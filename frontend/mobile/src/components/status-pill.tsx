@@ -20,27 +20,32 @@ export function StatusPill({ label, tone = 'neutral' }: StatusPillProps) {
     success: {
       background: theme.successSoft,
       border: theme.successBorder,
-      text: theme.success,
+      text: theme.successDark,
+      dot: theme.success,
     },
     danger: {
       background: theme.dangerSoft,
       border: theme.dangerBorder,
       text: theme.danger,
+      dot: theme.danger,
     },
     warning: {
       background: theme.warningSoft,
       border: theme.warningBorder,
       text: theme.warning,
+      dot: '#F59E0B',
     },
     info: {
-      background: theme.infoSoft,
-      border: theme.info,
-      text: theme.info,
+      background: theme.accentSoft,
+      border: theme.accentBorder,
+      text: theme.accentDark,
+      dot: theme.accent,
     },
     neutral: {
       background: theme.backgroundSelected,
       border: theme.border,
       text: theme.textSecondary,
+      dot: theme.textMuted,
     },
   }[tono];
 
@@ -50,7 +55,7 @@ export function StatusPill({ label, tone = 'neutral' }: StatusPillProps) {
         styles.pill,
         { backgroundColor: colores.background, borderColor: colores.border },
       ]}>
-      <View style={[styles.dot, { backgroundColor: colores.text }]} />
+      <View style={[styles.dot, { backgroundColor: colores.dot }]} />
       <Text style={[styles.label, { color: colores.text }]}>{label}</Text>
     </View>
   );
@@ -61,11 +66,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    gap: Spacing.one,
+    gap: 5,
     borderWidth: 1,
     borderRadius: 999,
     paddingHorizontal: Spacing.two,
-    paddingVertical: Spacing.one,
+    paddingVertical: 3,
   },
   dot: {
     width: 6,
@@ -73,8 +78,8 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   label: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.2,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.1,
   },
 });

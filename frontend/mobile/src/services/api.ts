@@ -14,7 +14,7 @@ export const TOKEN_KEY = 'sigea_access_token';
 export const USUARIO_KEY = 'sigea_usuario';
 
 export const MENSAJE_ERROR_RED =
-  'No se pudo conectar con el servidor. Verifica tu red Wi-Fi y el backend.';
+  'No se pudo conectar con el servidor. Verifica tu conexión a internet e intenta nuevamente.';
 
 export class ApiError extends Error {
   readonly status: number;

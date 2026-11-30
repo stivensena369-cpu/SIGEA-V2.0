@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import {
   CameraView,
   useCameraPermissions,
@@ -125,7 +126,7 @@ export function ScannerModal({ visible, etiqueta, onClose, onScan }: ScannerModa
                     onPress={onClose}
                     hitSlop={10}
                     style={styles.closeButton}>
-                    <Text style={styles.closeText}>✕</Text>
+                    <Ionicons name="close" size={19} color="#FFFFFF" />
                   </Pressable>
                 </View>
 
@@ -143,14 +144,18 @@ export function ScannerModal({ visible, etiqueta, onClose, onScan }: ScannerModa
                     </View>
                   ) : bloqueado ? (
                     <View style={styles.lockedBox}>
+                      <Ionicons name="checkmark-circle" size={15} color="#FFFFFF" />
                       <Text style={styles.lockedText}>
                         Código detectado · espera 2 segundos
                       </Text>
                     </View>
                   ) : (
-                    <Text style={styles.frameHint}>
-                      Ubica el código dentro del recuadro
-                    </Text>
+                    <View style={styles.hintPill}>
+                      <Ionicons name="scan-outline" size={14} color="#A7F3D0" />
+                      <Text style={styles.frameHint}>
+                        Ubica el código dentro del recuadro
+                      </Text>
+                    </View>
                   )}
                 </View>
 
@@ -158,8 +163,20 @@ export function ScannerModal({ visible, etiqueta, onClose, onScan }: ScannerModa
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => setTorch((valor) => !valor)}
-                    style={[styles.torchButton, torch && styles.torchButtonActive]}>
-                    <Text style={styles.torchText}>
+                    style={[
+                      styles.torchButton,
+                      torch && styles.torchButtonActive,
+                    ]}>
+                    <Ionicons
+                      name={torch ? 'flash' : 'flash-outline'}
+                      size={14}
+                      color={torch ? '#13223B' : '#FFFFFF'}
+                    />
+                    <Text
+                      style={[
+                        styles.torchText,
+                        torch && styles.torchTextActive,
+                      ]}>
                       {torch ? 'Linterna activa' : 'Activar linterna'}
                     </Text>
                   </Pressable>
@@ -171,7 +188,8 @@ export function ScannerModal({ visible, etiqueta, onClose, onScan }: ScannerModa
             </View>
           </>
         ) : (
-          <SafeAreaView style={[styles.permissionSafe, { backgroundColor: theme.background }]}>
+          <SafeAreaView
+            style={[styles.permissionSafe, { backgroundColor: theme.background }]}>
             <View
               style={[
                 styles.permissionCard,
@@ -180,7 +198,18 @@ export function ScannerModal({ visible, etiqueta, onClose, onScan }: ScannerModa
                   borderColor: theme.border,
                 },
               ]}>
-              <Text style={[styles.permissionTitle, { color: theme.text }]}>
+              <View
+                style={[
+                  styles.permissionIcon,
+                  { backgroundColor: theme.accentSoft },
+                ]}>
+                <Ionicons
+                  name="camera-outline"
+                  size={30}
+                  color={theme.accentDark}
+                />
+              </View>
+              <Text style={[styles.permissionTitle, { color: theme.brand }]}>
                 Permiso de cámara requerido
               </Text>
               <Text style={[styles.permissionText, { color: theme.textSecondary }]}>
@@ -195,8 +224,11 @@ export function ScannerModal({ visible, etiqueta, onClose, onScan }: ScannerModa
                   accessibilityRole="button"
                   onPress={solicitarPermiso}
                   style={[styles.permissionButton, { backgroundColor: theme.brand }]}>
-                  <Text style={[styles.permissionButtonText, { color: theme.brandText }]}>
-                    {permission.canAskAgain === false ? 'Abrir ajustes' : 'Permitir cámara'}
+                  <Ionicons name="camera" size={16} color="#FFFFFF" />
+                  <Text style={styles.permissionButtonText}>
+                    {permission.canAskAgain === false
+                      ? 'Abrir ajustes'
+                      : 'Permitir cámara'}
                   </Text>
                 </Pressable>
               )}
@@ -239,23 +271,25 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.three,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    backgroundColor: 'rgba(19,34,59,0.94)',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(39,78,93,0.8)',
   },
   topBarText: {
     flex: 1,
     gap: 2,
   },
   eyebrow: {
-    color: '#A7F3D0',
-    fontSize: 10,
+    color: '#5EEAD4',
+    fontSize: 9,
     fontWeight: '800',
     letterSpacing: 1,
     textTransform: 'uppercase',
   },
   title: {
     color: '#FFFFFF',
-    fontSize: 18,
-    fontWeight: '800',
+    fontSize: 17,
+    fontWeight: '900',
   },
   closeButton: {
     width: 36,
@@ -264,11 +298,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.16)',
-  },
-  closeText: {
-    color: '#FFFFFF',
-    fontSize: 18,
-    fontWeight: '800',
   },
   frameArea: {
     flex: 1,
@@ -290,7 +319,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     width: 26,
     height: 26,
-    borderColor: '#34D399',
+    borderColor: '#10B981',
   },
   cornerTopLeft: {
     top: -2,
@@ -320,43 +349,60 @@ const styles = StyleSheet.create({
     borderRightWidth: 4,
     borderBottomRightRadius: 16,
   },
+  hintPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(19,34,59,0.72)',
+    borderRadius: 999,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 7,
+  },
   frameHint: {
-    color: 'rgba(255,255,255,0.85)',
-    fontSize: 12,
+    color: 'rgba(255,255,255,0.9)',
+    fontSize: 11,
     fontWeight: '600',
     textAlign: 'center',
   },
   lockedBox: {
-    backgroundColor: 'rgba(5,150,105,0.92)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(16,185,129,0.95)',
     borderRadius: 999,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
   },
   lockedText: {
     color: '#FFFFFF',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '800',
   },
   errorBox: {
-    backgroundColor: 'rgba(185,28,28,0.92)',
-    borderRadius: Spacing.two,
+    backgroundColor: 'rgba(185,28,28,0.94)',
+    borderRadius: 10,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
   },
   errorText: {
     color: '#FFFFFF',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
     textAlign: 'center',
   },
   bottomBar: {
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.three,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    backgroundColor: 'rgba(19,34,59,0.94)',
     alignItems: 'center',
     gap: Spacing.two,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(39,78,93,0.8)',
   },
   torchButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.5)',
     borderRadius: 999,
@@ -369,12 +415,15 @@ const styles = StyleSheet.create({
   },
   torchText: {
     color: '#FFFFFF',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '800',
+  },
+  torchTextActive: {
+    color: '#13223B',
   },
   bottomHint: {
     color: 'rgba(255,255,255,0.72)',
-    fontSize: 10,
+    fontSize: 9,
     textAlign: 'center',
   },
   permissionSafe: {
@@ -391,32 +440,49 @@ const styles = StyleSheet.create({
     padding: Spacing.four,
     alignItems: 'center',
     gap: Spacing.three,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
+    elevation: 4,
+  },
+  permissionIcon: {
+    width: 62,
+    height: 62,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   permissionTitle: {
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: '900',
     textAlign: 'center',
   },
   permissionText: {
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 12,
+    lineHeight: 18,
     textAlign: 'center',
+    fontWeight: '500',
   },
   permissionButton: {
     width: '100%',
-    borderRadius: Spacing.three,
-    paddingVertical: Spacing.three,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 12,
+    paddingVertical: 13,
   },
   permissionButtonText: {
-    fontSize: 14,
+    color: '#FFFFFF',
+    fontSize: 13,
     fontWeight: '800',
   },
   cancelButton: {
     paddingVertical: Spacing.one,
   },
   cancelText: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
   },
 });
