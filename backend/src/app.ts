@@ -6,6 +6,7 @@ import activoRoutes from './routes/activo.routes'; // importacion de rutas de ac
 import ambienteRoutes from './routes/ambiente.routes'; // importacion de rutas de ambientes
 import auditoriaRoutes from './routes/auditoria.routes'; // importacion de rutas de auditoria
 import claseFormacionRoutes from './routes/clase_formacion.routes'; // Importa las rutas de clase de formación
+import authRoutes from './routes/auth.routes'; // importacion de rutas de autenticacion
 import { errorHandler } from './middlewares/errorHandler';
 
 export const app = express();
@@ -21,6 +22,7 @@ app.use('/api/activos', activoRoutes); // Registra el endpoint base para la enti
 app.use('/api/ambientes', ambienteRoutes); // Registra el endpoint base para la entidad ambiente
 app.use('/api/auditoria', auditoriaRoutes); // Registra el endpoint base para la entidad auditoria
 app.use('/api/clases_formacion', claseFormacionRoutes); // Registra el endpoint base para la entidad clase_formacion
+app.use('/api/auth', authRoutes); // Registra el endpoint base de autenticacion
 
 // Health check
 app.get('/health', (_req, res) => {
