@@ -1,1049 +1,1030 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSigea } from '../../context/SigeaContext';
-import { TipoActivo, EstadoActivo, Activo } from '../../types';
+import {
+  Activo,
+  Ambiente,
+  RegistroAuditoria,
+  RegistroUso,
+  esActivoDisponible,
+  etiquetaEstadoActivo,
+  etiquetaTipoActivo,
+  nombreCompleto,
+  normalizarTipoComponente,
+} from '../../types';
+import {
+  getActivos,
+  getAmbientes,
+  getAuditoria,
+  getHistorialRegistros,
+} from '../../services/api';
+import {
+  formatearDuracion,
+  formatearFechaClase,
+  formatearFechaHora,
+  getErrorMessage,
+} from '../../utils/format';
 import { QRBadgeModal } from '../common/QRBadgeModal';
 import {
   Shield,
-  UploadCloud,
-  FileSpreadsheet,
-  Calendar,
-  History,
   Database,
   Search,
-  Plus,
-  Filter,
   CheckCircle2,
   AlertCircle,
-  Download,
+  History,
   QrCode,
-  Tag,
-  Laptop,
-  Users,
   Layers,
   MapPin,
-  Sparkles,
-  ExternalLink,
-  ChevronDown,
-  Edit,
-  SlidersHorizontal
+  Loader2,
+  RefreshCw,
+  WifiOff,
+  Boxes,
+  Laptop,
+  Users,
+  ClipboardList,
+  Activity,
+  Monitor,
+  Keyboard,
+  Mouse,
+  Cpu,
 } from 'lucide-react';
 
-export const AdminDashboard: React.FC = () => {
-  const {
-    activos,
-    users,
-    clases,
-    sedes,
-    ambientes,
-    fichas,
-    auditoria,
-    importarCsv,
-    generarClasesTrimestre,
-    crearActivo,
-    actualizarEstadoActivo
-  } = useSigea();
+type TabAdmin = 'resumen' | 'historial' | 'auditoria' | 'activos' | 'ambientes';
 
-  const [activeTab, setActiveTab] = useState<'auditoria' | 'csv' | 'generador' | 'activos' | 'ambientes'>('auditoria');
+interface DatosAdmin {
+  activos: Activo[];
+  ambientes: Ambiente[];
+  auditoria: RegistroAuditoria[];
+  historial: RegistroUso[];
+}
+
+const DATOS_VACIOS: DatosAdmin = {
+  activos: [],
+  ambientes: [],
+  auditoria: [],
+  historial: [],
+};
+
+function IconoEquipo({ tipo }: { tipo?: string | null }) {
+  const normalizado = normalizarTipoComponente(tipo);
+  if (normalizado === 'teclado') return <Keyboard className="w-3.5 h-3.5" />;
+  if (normalizado === 'mouse') return <Mouse className="w-3.5 h-3.5" />;
+  if (normalizado === 'torre') return <Cpu className="w-3.5 h-3.5" />;
+  return <Monitor className="w-3.5 h-3.5" />;
+}
+
+function EstiloEstado({ estado }: { estado?: string | null }) {
+  const valor = (estado ?? '').toLowerCase();
+
+  const clase =
+    valor === 'disponible'
+      ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+      : valor === 'en_uso' || valor === 'en uso'
+        ? 'bg-blue-100 text-blue-800 border-blue-300'
+        : valor.includes('mantenimiento')
+          ? 'bg-amber-100 text-amber-800 border-amber-300'
+          : valor.includes('baja')
+            ? 'bg-slate-200 text-slate-700 border-slate-300'
+            : 'bg-slate-100 text-slate-700 border-slate-300';
+
+  return (
+    <span className={`inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-full border ${clase}`}>
+      {etiquetaEstadoActivo(estado)}
+    </span>
+  );
+}
+
+function etiquetaAccion(accion: string): string {
+  const valor = accion.trim().toUpperCase();
+
+  if (valor === 'INICIO_USO_PUESTO') return 'Inicio de uso de puesto';
+  if (valor === 'CIERRE_USO_PUESTO') return 'Cierre de uso de puesto';
+
+  return accion
+    .toLowerCase()
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (letra) => letra.toUpperCase());
+}
+
+export const AdminDashboard: React.FC = () => {
+  const { currentUser } = useSigea();
+
+  const [activeTab, setActiveTab] = useState<TabAdmin>('resumen');
+  const [datos, setDatos] = useState<DatosAdmin>(DATOS_VACIOS);
+  const [cargando, setCargando] = useState(true);
+  const [errores, setErrores] = useState<string[]>([]);
   const [selectedBadgeAsset, setSelectedBadgeAsset] = useState<Activo | null>(null);
 
-  // Filter States for Global History / Audit
-  const [auditSearchQr, setAuditSearchQr] = useState('');
-  const [auditSearchDoc, setAuditSearchDoc] = useState('');
-  const [auditSearchAction, setAuditSearchAction] = useState('ALL');
+  const [busquedaActivo, setBusquedaActivo] = useState('');
+  const [filtroTipo, setFiltroTipo] = useState('todos');
+  const [filtroEstado, setFiltroEstado] = useState('todos');
+  const [busquedaAmbiente, setBusquedaAmbiente] = useState('');
+  const [busquedaHistorial, setBusquedaHistorial] = useState('');
+  const [busquedaAuditoria, setBusquedaAuditoria] = useState('');
 
-  // Asset Inventory Filters
-  const [assetSearch, setAssetSearch] = useState('');
-  const [assetTypeFilter, setAssetTypeFilter] = useState<string>('ALL');
-  const [assetStateFilter, setAssetStateFilter] = useState<string>('ALL');
+  const cargarTodo = useCallback(async () => {
+    setCargando(true);
+    setErrores([]);
 
-  // CSV Importer State
-  const [csvEntity, setCsvEntity] = useState<'activos' | 'usuarios'>('activos');
-  const [csvContent, setCsvContent] = useState('');
-  const [csvResult, setCsvResult] = useState<{ success: boolean; message: string } | null>(null);
+    const resultados = await Promise.allSettled([
+      getActivos(),
+      getAmbientes(),
+      getAuditoria(),
+      getHistorialRegistros(),
+    ]);
 
-  // New Asset Modal
-  const [showAddAssetModal, setShowAddAssetModal] = useState(false);
-  const [newAsset, setNewAsset] = useState<{
-    codigo_qr: string;
-    tipo: TipoActivo;
-    marca: string;
-    modelo: string;
-    serial: string;
-    sedeId: string;
-    ambienteId: string;
-    puestoNumero?: number;
-    estado: EstadoActivo;
-  }>({
-    codigo_qr: 'QR-MON-009',
-    tipo: 'Monitor',
-    marca: 'Dell UltraSharp 24"',
-    modelo: 'U2419H',
-    serial: `SN-${Date.now().toString().slice(-6)}`,
-    sedeId: 'sede-cgmlti',
-    ambienteId: 'amb-101',
-    puestoNumero: 5,
-    estado: 'Disponible'
-  });
+    const [activosRes, ambientesRes, auditoriaRes, historialRes] = resultados;
+    const mensajes: string[] = [];
 
-  // Class Generator State
-  const [genFicha, setGenFicha] = useState('123456');
-  const [genInstructor, setGenInstructor] = useState('1001');
-  const [genAmbiente, setGenAmbiente] = useState('amb-101');
-  const [genDays, setGenDays] = useState<string[]>(['Lunes', 'Miércoles']);
-  const [genStartDate, setGenStartDate] = useState('2026-08-25');
-  const [genWeeks, setGenWeeks] = useState(8);
-  const [genStartTime, setGenStartTime] = useState('10:00');
-  const [genEndTime, setGenEndTime] = useState('12:00');
-  const [genTema, setGenTema] = useState('Desarrollo de Software y Arquitecturas Cloud');
-  const [genToast, setGenToast] = useState<string | null>(null);
+    const siguiente: DatosAdmin = { ...DATOS_VACIOS };
 
-  // Global KPIs
-  const totalActivos = activos.length;
-  const activosEnUso = activos.filter(a => a.estado === 'En Uso').length;
-  const activosDisponibles = activos.filter(a => a.estado === 'Disponible').length;
-  const activosMantenimiento = activos.filter(a => a.estado === 'En Mantenimiento').length;
-  const totalAprendices = users.filter(u => u.rol === 'Aprendiz').length;
-
-  // Filtered Audit Log
-  const filteredAudit = auditoria.filter(item => {
-    const matchesQr = !auditSearchQr || (item.codigo_qr && item.codigo_qr.toLowerCase().includes(auditSearchQr.toLowerCase()));
-    const matchesDoc = !auditSearchDoc || item.usuarioDoc.includes(auditSearchDoc) || item.usuarioNombre.toLowerCase().includes(auditSearchDoc.toLowerCase());
-    const matchesAction = auditSearchAction === 'ALL' || item.accion === auditSearchAction;
-    return matchesQr && matchesDoc && matchesAction;
-  });
-
-  // Filtered Assets
-  const filteredAssets = activos.filter(a => {
-    const matchesSearch =
-      a.codigo_qr.toLowerCase().includes(assetSearch.toLowerCase()) ||
-      a.marca.toLowerCase().includes(assetSearch.toLowerCase()) ||
-      a.serial.toLowerCase().includes(assetSearch.toLowerCase());
-    const matchesType = assetTypeFilter === 'ALL' || a.tipo === assetTypeFilter;
-    const matchesState = assetStateFilter === 'ALL' || a.estado === assetStateFilter;
-    return matchesSearch && matchesType && matchesState;
-  });
-
-  // Sample CSV Templates
-  const sampleActivosCsv = `codigo_qr,tipo,marca,serial,sedeId,ambienteId,puestoNumero,estado
-QR-MON-050,Monitor,Dell 24 Full HD,SN-DELL-5501,sede-cgmlti,amb-101,11,Disponible
-QR-TEC-050,Teclado,Logitech K120 USB,SN-LOG-5502,sede-cgmlti,amb-101,11,Disponible
-QR-RAT-050,Ratón,Logitech B100,SN-LOG-5503,sede-cgmlti,amb-101,11,Disponible
-QR-TOR-050,Torre,HP ProDesk Core i7,SN-HP-5504,sede-cgmlti,amb-101,11,Disponible
-QR-AIO-020,Todo-en-Uno,HP Pavilion 24 AIO,SN-HP-2201,sede-unigermana,amb-102,6,Disponible`;
-
-  const sampleUsuariosCsv = `documento,nombre,apellido,rol,email,fichaId
-1010,Sofia,Valencia,Aprendiz,sofia.valencia@aprendiz.edu.co,123456
-1011,Diego,Mendoza,Aprendiz,diego.mendoza@aprendiz.edu.co,123456
-1012,Carolina,Ospina,Aprendiz,carolina.ospina@aprendiz.edu.co,123456
-1013,Fernando,Guerrero,Instructor,fernando.guerrero@instituto.edu.co,`;
-
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = event => {
-      const text = event.target?.result as string;
-      if (text) {
-        setCsvContent(text);
-      }
-    };
-    reader.readAsText(file);
-  };
-
-  const handleDownloadTemplate = () => {
-    const content = csvEntity === 'activos' ? sampleActivosCsv : sampleUsuariosCsv;
-    const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `plantilla_${csvEntity}_sigea.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  const handleProcessCsv = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!csvContent.trim()) return;
-    const res = importarCsv(csvContent, csvEntity);
-    setCsvResult(res);
-    if (res.success) {
-      setCsvContent('');
-    }
-  };
-
-  const handleGenerateClassesSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const res = generarClasesTrimestre(
-      genFicha,
-      genInstructor,
-      genAmbiente,
-      genDays,
-      genStartDate,
-      genWeeks,
-      genStartTime,
-      genEndTime,
-      genTema
-    );
-    setGenToast(`¡Éxito! Se generaron ${res.count} sesiones programadas en el calendario.`);
-    setTimeout(() => setGenToast(null), 4500);
-  };
-
-  const handleCreateAssetSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const res = crearActivo(newAsset);
-    if (res.success) {
-      setShowAddAssetModal(false);
-      setGenToast(res.message);
-      setTimeout(() => setGenToast(null), 4000);
+    if (activosRes.status === 'fulfilled') {
+      siguiente.activos = activosRes.value.data;
     } else {
-      alert(res.message);
+      mensajes.push(`Activos: ${getErrorMessage(activosRes.reason)}`);
     }
-  };
 
-  const exportAuditToCsv = () => {
-    const headers = 'ID,Fecha,Accion,UsuarioDoc,UsuarioNombre,Rol,Detalle,CodigoQR,ClaseId\n';
-    const rows = filteredAudit
-      .map(
-        a =>
-          `"${a.id}","${a.fecha}","${a.accion}","${a.usuarioDoc}","${a.usuarioNombre}","${a.rol}","${a.detalle.replace(/"/g, '""')}","${a.codigo_qr || ''}","${a.claseId || ''}"`
-      )
-      .join('\n');
-    const blob = new Blob([headers + rows], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', `SIGEA_Auditoria_${new Date().toISOString().substring(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
+    if (ambientesRes.status === 'fulfilled') {
+      siguiente.ambientes = ambientesRes.value.data;
+    } else {
+      mensajes.push(`Ambientes: ${getErrorMessage(ambientesRes.reason)}`);
+    }
+
+    if (auditoriaRes.status === 'fulfilled') {
+      siguiente.auditoria = auditoriaRes.value.data;
+    } else {
+      mensajes.push(`Auditoría: ${getErrorMessage(auditoriaRes.reason)}`);
+    }
+
+    if (historialRes.status === 'fulfilled') {
+      siguiente.historial = historialRes.value.data;
+    } else {
+      mensajes.push(`Historial: ${getErrorMessage(historialRes.reason)}`);
+    }
+
+    setDatos(siguiente);
+    setErrores(mensajes);
+    setCargando(false);
+  }, []);
+
+  useEffect(() => {
+    void cargarTodo();
+  }, [cargarTodo]);
+
+  const totalActivos = datos.activos.length;
+  const activosDisponibles = datos.activos.filter(esActivoDisponible).length;
+  const activosEnUso = datos.activos.filter(
+    (activo) => activo.estado_actual.trim().toLowerCase() === 'en_uso',
+  ).length;
+  const totalAmbientes = datos.ambientes.length;
+  const registrosAbiertos = datos.historial.filter((registro) => registro.fecha_hora_fin === null).length;
+  const aprendicesDistintos = new Set(
+    datos.historial.map((registro) => registro.id_usuario),
+  ).size;
+
+  const kpis = [
+    {
+      etiqueta: 'Activos registrados',
+      valor: totalActivos,
+      detalle: `${activosDisponibles} disponibles · ${activosEnUso} en uso`,
+      icono: <Laptop className="w-4 h-4" />,
+      color: 'border-slate-200',
+      iconoColor: 'bg-brand-900/10 text-brand-900',
+    },
+    {
+      etiqueta: 'Ambientes de formación',
+      valor: totalAmbientes,
+      detalle: 'Entornos reportados por la API',
+      icono: <MapPin className="w-4 h-4" />,
+      color: 'border-slate-200',
+      iconoColor: 'bg-teal-100 text-teal-700',
+    },
+    {
+      etiqueta: 'Registros de uso',
+      valor: datos.historial.length,
+      detalle: `${registrosAbiertos} puestos abiertos ahora`,
+      icono: <ClipboardList className="w-4 h-4" />,
+      color: 'border-emerald-200',
+      iconoColor: 'bg-emerald-100 text-emerald-700',
+    },
+    {
+      etiqueta: 'Eventos de auditoría',
+      valor: datos.auditoria.length,
+      detalle: `${aprendicesDistintos} aprendices con historial`,
+      icono: <Activity className="w-4 h-4" />,
+      color: 'border-slate-200',
+      iconoColor: 'bg-indigo-100 text-indigo-700',
+    },
+  ];
+
+  const tiposDisponibles = useMemo(() => {
+    const tipos = new Set(
+      datos.activos
+        .map((activo) => etiquetaTipoActivo(activo.tipo))
+        .filter(Boolean),
+    );
+
+    return Array.from(tipos).sort((a, b) => a.localeCompare(b, 'es'));
+  }, [datos.activos]);
+
+  const activosFiltrados = useMemo(() => {
+    const termino = busquedaActivo.trim().toLowerCase();
+
+    return datos.activos.filter((activo) => {
+      const coincideTipo =
+        filtroTipo === 'todos' || etiquetaTipoActivo(activo.tipo) === filtroTipo;
+      const coincideEstado =
+        filtroEstado === 'todos' ||
+        activo.estado_actual.trim().toLowerCase() === filtroEstado;
+
+      if (!coincideTipo || !coincideEstado) return false;
+      if (!termino) return true;
+
+      return [
+        activo.codigo_barras,
+        activo.marca,
+        activo.modelo,
+        activo.serial,
+        activo.tipo,
+        activo.ambiente?.nombre,
+      ]
+        .filter(Boolean)
+        .some((valor) => String(valor).toLowerCase().includes(termino));
+    });
+  }, [busquedaActivo, datos.activos, filtroEstado, filtroTipo]);
+
+  const ambientesFiltrados = useMemo(() => {
+    const termino = busquedaAmbiente.trim().toLowerCase();
+    if (!termino) return datos.ambientes;
+
+    return datos.ambientes.filter((ambiente) =>
+      [ambiente.nombre, ambiente.codigo, ambiente.tipo, ambiente.sede?.nombre]
+        .filter(Boolean)
+        .some((valor) => String(valor).toLowerCase().includes(termino)),
+    );
+  }, [busquedaAmbiente, datos.ambientes]);
+
+  const historialFiltrado = useMemo(() => {
+    const termino = busquedaHistorial.trim().toLowerCase();
+    if (!termino) return datos.historial;
+
+    return datos.historial.filter((registro) => {
+      const equipos = registro.registro_uso_activo
+        .map((item) => item.activo.codigo_barras)
+        .join(' ');
+
+      return [
+        nombreCompleto(registro.usuario),
+        registro.usuario.documento,
+        nombreCompleto(registro.clase_formacion.usuario),
+        registro.clase_formacion.ficha.codigo,
+        registro.clase_formacion.ambiente.nombre,
+        equipos,
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(termino);
+    });
+  }, [busquedaHistorial, datos.historial]);
+
+  const auditoriaFiltrada = useMemo(() => {
+    const termino = busquedaAuditoria.trim().toLowerCase();
+    if (!termino) return datos.auditoria;
+
+    return datos.auditoria.filter((evento) =>
+      [
+        evento.accion,
+        evento.tabla_afectada,
+        String(evento.registro_afectado ?? ''),
+        evento.registro_uso ? nombreCompleto(evento.registro_uso.usuario) : '',
+        evento.registro_uso?.usuario.documento,
+      ]
+        .filter(Boolean)
+        .some((valor) => String(valor).toLowerCase().includes(termino)),
+    );
+  }, [busquedaAuditoria, datos.auditoria]);
+
+  if (!currentUser) return null;
+
+  const tabs: Array<{ id: TabAdmin; etiqueta: string; icono: React.ReactNode; total?: number }> = [
+    { id: 'resumen', etiqueta: 'Resumen General', icono: <Shield className="w-4 h-4" /> },
+    { id: 'historial', etiqueta: 'Historial Global', icono: <History className="w-4 h-4" />, total: datos.historial.length },
+    { id: 'auditoria', etiqueta: 'Auditoría', icono: <Activity className="w-4 h-4" />, total: datos.auditoria.length },
+    { id: 'activos', etiqueta: 'Activos', icono: <Laptop className="w-4 h-4" />, total: datos.activos.length },
+    { id: 'ambientes', etiqueta: 'Ambientes', icono: <MapPin className="w-4 h-4" />, total: datos.ambientes.length },
+  ];
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-      {/* Toast Notification */}
-      {genToast && (
-        <div className="p-4 rounded-2xl border shadow-lg bg-emerald-50 border-emerald-300 text-emerald-900 flex items-center justify-between animate-in fade-in slide-in-from-top-4 duration-200">
-          <div className="flex items-center space-x-3">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-            <span className="text-xs font-semibold">{genToast}</span>
+      <div className="bg-gradient-to-r from-brand-900 to-brand-800 rounded-2xl p-6 text-white shadow-xl relative overflow-hidden">
+        <div className="absolute right-0 top-0 w-80 h-full bg-white/5 skew-x-12 pointer-events-none" />
+
+        <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div>
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider bg-emerald-500 text-white px-2.5 py-0.5 rounded-full">
+              <Shield className="w-3 h-3" /> Administración
+            </span>
+            <h2 className="text-xl sm:text-2xl font-black tracking-tight mt-2">
+              Panel de control institucional
+            </h2>
+            <p className="text-xs text-white/70 mt-1">
+              Cifras, historial y trazabilidad consultados en tiempo real desde PostgreSQL.
+            </p>
           </div>
-          <button onClick={() => setGenToast(null)} className="text-xs font-bold text-slate-400 hover:text-slate-700">
-            ✕
+
+          <button
+            onClick={() => void cargarTodo()}
+            disabled={cargando}
+            className="flex items-center justify-center gap-2 px-4 py-2.5 bg-white/10 hover:bg-white/20 border border-white/20 rounded-xl text-xs font-bold text-white transition-colors disabled:opacity-60 shrink-0"
+          >
+            <RefreshCw className={`w-4 h-4 text-emerald-300 ${cargando ? 'animate-spin' : ''}`} />
+            {cargando ? 'Consultando API...' : 'Actualizar datos'}
           </button>
+        </div>
+      </div>
+
+      {errores.length > 0 && (
+        <div className="bg-red-50 border border-red-300 rounded-2xl p-4 space-y-1.5">
+          <div className="flex items-center gap-2 text-red-900 font-bold text-xs">
+            <WifiOff className="w-4 h-4" />
+            Algunas consultas no pudieron completarse
+          </div>
+          {errores.map((mensaje) => (
+            <p key={mensaje} className="text-[11px] text-red-700 flex items-center gap-1.5">
+              <AlertCircle className="w-3 h-3 shrink-0" />
+              {mensaje}
+            </p>
+          ))}
         </div>
       )}
 
-      {/* Admin KPI Header */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-          <span className="text-[11px] font-bold uppercase text-slate-400 block">Total Activos</span>
-          <span className="text-2xl font-black text-brand-900">{totalActivos}</span>
-          <span className="text-[10px] text-slate-500 block">Monitores, Torres, Periféricos</span>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-emerald-200 bg-emerald-50/30 shadow-xs">
-          <span className="text-[11px] font-bold uppercase text-emerald-600 block">En Uso Actual</span>
-          <span className="text-2xl font-black text-emerald-700">{activosEnUso}</span>
-          <span className="text-[10px] text-emerald-600 block">Asignados en clases activas</span>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-blue-200 bg-blue-50/30 shadow-xs">
-          <span className="text-[11px] font-bold uppercase text-blue-600 block">Disponibles</span>
-          <span className="text-2xl font-black text-blue-700">{activosDisponibles}</span>
-          <span className="text-[10px] text-blue-600 block">Listos para escaneo</span>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-amber-200 bg-amber-50/30 shadow-xs">
-          <span className="text-[11px] font-bold uppercase text-amber-600 block">En Mantenimiento</span>
-          <span className="text-2xl font-black text-amber-700">{activosMantenimiento}</span>
-          <span className="text-[10px] text-amber-600 block">Reportados con novedad</span>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs col-span-2 sm:col-span-1">
-          <span className="text-[11px] font-bold uppercase text-slate-400 block">Aprendices</span>
-          <span className="text-2xl font-black text-slate-800">{totalAprendices}</span>
-          <span className="text-[10px] text-slate-500 block">En Fichas 123456 / 654321</span>
-        </div>
-      </div>
-
-      {/* Main Tabs Navigation */}
-      <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={() => setActiveTab('auditoria')}
-            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all ${
-              activeTab === 'auditoria' ? 'bg-brand-900 text-white shadow-md' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <History className="w-4 h-4 text-emerald-400" />
-            <span>Historial Global y Auditoría</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('activos')}
-            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all ${
-              activeTab === 'activos' ? 'bg-brand-900 text-white shadow-md' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Database className="w-4 h-4 text-emerald-400" />
-            <span>Inventario de Activos ({totalActivos})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('csv')}
-            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all ${
-              activeTab === 'csv' ? 'bg-brand-900 text-white shadow-md' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <UploadCloud className="w-4 h-4 text-emerald-400" />
-            <span>Importación CSV</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('generador')}
-            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all ${
-              activeTab === 'generador' ? 'bg-brand-900 text-white shadow-md' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Calendar className="w-4 h-4 text-emerald-400" />
-            <span>Generador de Clases</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('ambientes')}
-            className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all ${
-              activeTab === 'ambientes' ? 'bg-brand-900 text-white shadow-md' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <MapPin className="w-4 h-4 text-emerald-400" />
-            <span>Sedes y Ambientes</span>
-          </button>
-        </div>
-
-        {activeTab === 'activos' && (
-          <button
-            onClick={() => setShowAddAssetModal(true)}
-            className="flex items-center space-x-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Nuevo Activo QR</span>
-          </button>
-        )}
-      </div>
-
-      {/* TAB 1: GLOBAL AUDIT AND TRACEABILITY */}
-      {activeTab === 'auditoria' && (
-        <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h3 className="text-base font-bold text-slate-900">
-                Auditoría Global y Trazabilidad de Eventos
-              </h3>
-              <p className="text-xs text-slate-500">
-                Registro inmutable de escaneos QR, autorizaciones de instructor, actas de cierre y altas de inventario.
-              </p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {kpis.map((kpi) => (
+          <div key={kpi.etiqueta} className={`bg-white rounded-2xl border ${kpi.color} p-4 shadow-xs`}>
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                {kpi.etiqueta}
+              </span>
+              <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${kpi.iconoColor}`}>
+                {cargando ? <Loader2 className="w-4 h-4 animate-spin" /> : kpi.icono}
+              </div>
             </div>
-
-            <button
-              onClick={exportAuditToCsv}
-              className="flex items-center space-x-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold border border-slate-300 transition-colors shrink-0"
-            >
-              <Download className="w-3.5 h-3.5 text-brand-900" />
-              <span>Exportar Reporte CSV</span>
-            </button>
+            <p className="text-2xl font-black text-brand-900 mt-2">
+              {cargando ? '—' : kpi.valor}
+            </p>
+            <p className="text-[11px] text-slate-400 mt-1">{kpi.detalle}</p>
           </div>
+        ))}
+      </div>
 
-          {/* Multi-Filter Search Bar */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
-            <div>
-              <label className="block font-semibold text-slate-600 mb-1">Filtrar por Código QR</label>
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                <input
-                  type="text"
-                  placeholder="Ej. QR-MON-001"
-                  value={auditSearchQr}
-                  onChange={e => setAuditSearchQr(e.target.value)}
-                  className="w-full pl-8 pr-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block font-semibold text-slate-600 mb-1">Filtrar por Usuario o Documento</label>
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                <input
-                  type="text"
-                  placeholder="Ej. 1001, Carlos, Juan"
-                  value={auditSearchDoc}
-                  onChange={e => setAuditSearchDoc(e.target.value)}
-                  className="w-full pl-8 pr-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block font-semibold text-slate-600 mb-1">Tipo de Acción</label>
-              <select
-                value={auditSearchAction}
-                onChange={e => setAuditSearchAction(e.target.value)}
-                className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-medium"
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all ${
+              activeTab === tab.id
+                ? 'bg-brand-900 text-white shadow-md'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <span className={activeTab === tab.id ? 'text-emerald-400' : 'text-slate-400'}>
+              {tab.icono}
+            </span>
+            {tab.etiqueta}
+            {typeof tab.total === 'number' && (
+              <span
+                className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
+                  activeTab === tab.id ? 'bg-white/15 text-white' : 'bg-slate-200 text-slate-600'
+                }`}
               >
-                <option value="ALL">Todas las acciones</option>
-                <option value="REGISTRO_ACTIVO">REGISTRO_ACTIVO</option>
-                <option value="AUTORIZACION_CAMBIO_PUESTO">AUTORIZACION_CAMBIO_PUESTO</option>
-                <option value="FINALIZACION_CLASE">FINALIZACION_CLASE</option>
-                <option value="REPORTE_NOVEDAD">REPORTE_NOVEDAD</option>
-                <option value="IMPORTACION_CSV_ACTIVOS">IMPORTACION_CSV</option>
-                <option value="INICIO_SESION">INICIO_SESION</option>
-              </select>
-            </div>
-          </div>
+                {tab.total}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
 
-          {/* Audit Table */}
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
-                  <th className="py-2.5 px-3">Fecha y Hora</th>
-                  <th className="py-2.5 px-3">Acción</th>
-                  <th className="py-2.5 px-3">Usuario Responsable</th>
-                  <th className="py-2.5 px-3">Rol</th>
-                  <th className="py-2.5 px-3">Activo QR</th>
-                  <th className="py-2.5 px-3">Detalle del Evento</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredAudit.map(item => (
-                  <tr key={item.id} className="hover:bg-slate-50">
-                    <td className="py-2.5 px-3 font-mono text-[11px] text-slate-500 whitespace-nowrap">
-                      {item.fecha}
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <span className="font-mono text-[10px] font-bold bg-slate-100 text-brand-900 px-2 py-0.5 rounded border border-slate-200">
-                        {item.accion}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 font-medium text-slate-900">
-                      <div>{item.usuarioNombre}</div>
-                      <div className="text-[10px] text-slate-400">Doc: {item.usuarioDoc}</div>
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <span
-                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                          item.rol === 'Instructor'
-                            ? 'bg-amber-100 text-amber-800'
-                            : item.rol === 'Administrador'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-blue-100 text-blue-800'
-                        }`}
-                      >
-                        {item.rol}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3">
-                      {item.codigo_qr ? (
-                        <button
-                          onClick={() => {
-                            const a = activos.find(x => x.codigo_qr === item.codigo_qr);
-                            if (a) setSelectedBadgeAsset(a);
-                          }}
-                          className="font-mono font-bold text-brand-900 hover:underline"
-                        >
-                          {item.codigo_qr}
-                        </button>
-                      ) : (
-                        <span className="text-slate-300">-</span>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3 text-slate-700 max-w-xs truncate" title={item.detalle}>
-                      {item.detalle}
-                    </td>
-                  </tr>
+      {activeTab === 'resumen' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-xs">
+            <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Últimos eventos de auditoría</h3>
+                <p className="text-xs text-slate-500 mt-1">Trazabilidad de apertura y cierre de puestos.</p>
+              </div>
+              <button
+                onClick={() => setActiveTab('auditoria')}
+                className="text-[11px] font-bold text-brand-700 hover:text-brand-900"
+              >
+                Ver todo
+              </button>
+            </div>
+
+            {cargando ? (
+              <div className="p-5 space-y-2 animate-pulse">
+                {[1, 2, 3].map((item) => (
+                  <div key={item} className="h-12 bg-slate-100 rounded-xl" />
                 ))}
-              </tbody>
-            </table>
+              </div>
+            ) : datos.auditoria.length === 0 ? (
+              <div className="py-12 text-center text-xs text-slate-400 space-y-2">
+                <Activity className="w-9 h-9 text-slate-300 mx-auto" />
+                <p className="font-semibold text-slate-600">Todavía no hay eventos de auditoría.</p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {datos.auditoria.slice(0, 6).map((evento) => (
+                  <li key={evento.id_auditoria} className="px-5 py-3 flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900">
+                        {etiquetaAccion(evento.accion)}
+                      </p>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        {evento.registro_uso
+                          ? `${nombreCompleto(evento.registro_uso.usuario)} · Doc. ${evento.registro_uso.usuario.documento}`
+                          : `${evento.tabla_afectada} #${evento.registro_afectado ?? 'N/D'}`}
+                      </p>
+                    </div>
+                    <span className="text-[10px] text-slate-400 shrink-0 text-right">
+                      {formatearFechaHora(evento.fecha_hora)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="space-y-5">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <Boxes className="w-4 h-4 text-brand-700" />
+                Estado del inventario
+              </h3>
+              <div className="mt-4 space-y-3">
+                <div>
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 mb-1">
+                    <span>Disponibles</span>
+                    <span>{activosDisponibles}</span>
+                  </div>
+                  <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-500"
+                      style={{
+                        width: `${totalActivos === 0 ? 0 : Math.round((activosDisponibles / totalActivos) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 mb-1">
+                    <span>En uso</span>
+                    <span>{activosEnUso}</span>
+                  </div>
+                  <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                    <div
+                      className="h-full bg-blue-500"
+                      style={{
+                        width: `${totalActivos === 0 ? 0 : Math.round((activosEnUso / totalActivos) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 mb-1">
+                    <span>Otros estados</span>
+                    <span>{Math.max(0, totalActivos - activosDisponibles - activosEnUso)}</span>
+                  </div>
+                  <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                    <div
+                      className="h-full bg-slate-400"
+                      style={{
+                        width: `${
+                          totalActivos === 0
+                            ? 0
+                            : Math.round(
+                                (Math.max(0, totalActivos - activosDisponibles - activosEnUso) /
+                                  totalActivos) *
+                                  100,
+                              )
+                        }%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <Users className="w-4 h-4 text-brand-700" />
+                Actividad reciente
+              </h3>
+              <div className="mt-3 space-y-2 text-xs text-slate-600">
+                <div className="flex items-center justify-between">
+                  <span>Registros de uso</span>
+                  <strong className="text-brand-900">{datos.historial.length}</strong>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Puestos abiertos</span>
+                  <strong className="text-blue-700">{registrosAbiertos}</strong>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Aprendices con historial</span>
+                  <strong className="text-brand-900">{aprendicesDistintos}</strong>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Eventos auditados</span>
+                  <strong className="text-brand-900">{datos.auditoria.length}</strong>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}
 
-      {/* TAB 2: INVENTORY MANAGEMENT */}
-      {activeTab === 'activos' && (
-        <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+      {activeTab === 'historial' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
             <div>
-              <h3 className="text-base font-bold text-slate-900">
-                Inventario Tecnológico de Activos con QR
-              </h3>
-              <p className="text-xs text-slate-500">
-                Listado de computadores, pantallas y periféricos con estado en tiempo real.
+              <h3 className="text-base font-bold text-slate-900">Historial global de puestos</h3>
+              <p className="text-xs text-slate-500 mt-1">
+                Todos los registros de uso de SIGEA, con aprendiz, instructor, clase y equipos.
+              </p>
+            </div>
+            <div className="relative w-full md:w-72">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={busquedaHistorial}
+                onChange={(e) => setBusquedaHistorial(e.target.value)}
+                placeholder="Buscar aprendiz, ficha o equipo..."
+                className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-700"
+              />
+            </div>
+          </div>
+
+          {cargando ? (
+            <div className="space-y-2 animate-pulse">
+              {[1, 2, 3, 4].map((item) => (
+                <div key={item} className="h-14 bg-slate-100 rounded-xl" />
+              ))}
+            </div>
+          ) : historialFiltrado.length === 0 ? (
+            <div className="py-12 text-center text-xs text-slate-400 space-y-2">
+              <History className="w-9 h-9 text-slate-300 mx-auto" />
+              <p className="font-semibold text-slate-600">
+                {datos.historial.length === 0
+                  ? 'Todavía no hay registros de uso en el sistema.'
+                  : 'No hay registros que coincidan con la búsqueda.'}
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse min-w-[1120px]">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+                    <th className="py-3 px-3">Fecha / Clase</th>
+                    <th className="py-3 px-3">Aprendiz</th>
+                    <th className="py-3 px-3">Instructor</th>
+                    <th className="py-3 px-3">Ambiente</th>
+                    <th className="py-3 px-3">Ficha / Programa</th>
+                    <th className="py-3 px-3">Equipos</th>
+                    <th className="py-3 px-3">Inicio / Fin</th>
+                    <th className="py-3 px-3">Estado</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {historialFiltrado.map((registro) => (
+                    <tr key={registro.id_registro} className="hover:bg-slate-50 align-top">
+                      <td className="py-3 px-3">
+                        <div className="font-semibold text-slate-900">
+                          {formatearFechaClase(registro.clase_formacion.fecha)}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          Clase #{registro.id_clase} · Registro #{registro.id_registro}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="font-medium text-slate-800">{nombreCompleto(registro.usuario)}</div>
+                        <div className="text-[10px] text-slate-400 font-mono">{registro.usuario.documento}</div>
+                      </td>
+                      <td className="py-3 px-3 text-slate-700">
+                        {nombreCompleto(registro.clase_formacion.usuario)}
+                      </td>
+                      <td className="py-3 px-3 text-slate-700">
+                        <div className="font-medium">Ambiente {registro.clase_formacion.ambiente.nombre}</div>
+                        <div className="text-[10px] text-slate-400">
+                          {registro.clase_formacion.ambiente.tiene_torre ? 'Con torre' : 'Sin torre'}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-slate-700">
+                        <div className="font-medium">Ficha {registro.clase_formacion.ficha.codigo}</div>
+                        <div className="text-[10px] text-slate-400 max-w-[180px]">
+                          {registro.clase_formacion.ficha.programa_formacion?.nombre}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="flex flex-wrap gap-1 max-w-[220px]">
+                          {registro.registro_uso_activo.map((item) => (
+                            <button
+                              key={`${registro.id_registro}-${item.id_activo}`}
+                              type="button"
+                              onClick={() => setSelectedBadgeAsset(item.activo)}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[10px] text-brand-900 hover:border-brand-400"
+                              title={`${etiquetaTipoActivo(item.activo.tipo)} · ${item.activo.codigo_barras}`}
+                            >
+                              <IconoEquipo tipo={item.activo.tipo} />
+                              {item.activo.codigo_barras}
+                            </button>
+                          ))}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-slate-600">
+                        <div>{formatearFechaHora(registro.fecha_hora_registro)}</div>
+                        <div className="text-[10px] text-slate-400">
+                          {registro.fecha_hora_fin ? formatearFechaHora(registro.fecha_hora_fin) : 'En uso'}
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">
+                          {formatearDuracion(registro.fecha_hora_registro, registro.fecha_hora_fin)}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            registro.fecha_hora_fin
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-blue-100 text-blue-800'
+                          }`}
+                        >
+                          {registro.fecha_hora_fin ? 'Finalizado' : 'En uso'}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'auditoria' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Bitácora de auditoría</h3>
+              <p className="text-xs text-slate-500 mt-1">
+                Eventos inmutables registrados por el backend, sin datos sensibles de usuarios.
+              </p>
+            </div>
+            <div className="relative w-full md:w-72">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={busquedaAuditoria}
+                onChange={(e) => setBusquedaAuditoria(e.target.value)}
+                placeholder="Buscar acción, usuario o tabla..."
+                className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-700"
+              />
+            </div>
+          </div>
+
+          {cargando ? (
+            <div className="space-y-2 animate-pulse">
+              {[1, 2, 3, 4].map((item) => (
+                <div key={item} className="h-12 bg-slate-100 rounded-xl" />
+              ))}
+            </div>
+          ) : auditoriaFiltrada.length === 0 ? (
+            <div className="py-12 text-center text-xs text-slate-400 space-y-2">
+              <Activity className="w-9 h-9 text-slate-300 mx-auto" />
+              <p className="font-semibold text-slate-600">
+                {datos.auditoria.length === 0
+                  ? 'Todavía no hay eventos de auditoría.'
+                  : 'No hay eventos que coincidan con la búsqueda.'}
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse min-w-[860px]">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+                    <th className="py-3 px-3">Evento</th>
+                    <th className="py-3 px-3">Tabla / Registro</th>
+                    <th className="py-3 px-3">Usuario</th>
+                    <th className="py-3 px-3">Fecha y hora</th>
+                    <th className="py-3 px-3">IP origen</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {auditoriaFiltrada.map((evento) => (
+                    <tr key={evento.id_auditoria} className="hover:bg-slate-50 align-top">
+                      <td className="py-3 px-3">
+                        <div className="font-semibold text-slate-900">{etiquetaAccion(evento.accion)}</div>
+                        <div className="text-[10px] font-mono text-slate-400">{evento.accion}</div>
+                      </td>
+                      <td className="py-3 px-3 text-slate-700">
+                        <div className="font-medium">{evento.tabla_afectada}</div>
+                        <div className="text-[10px] text-slate-400">#{evento.registro_afectado ?? 'N/D'}</div>
+                      </td>
+                      <td className="py-3 px-3 text-slate-700">
+                        {evento.registro_uso ? (
+                          <>
+                            <div className="font-medium">{nombreCompleto(evento.registro_uso.usuario)}</div>
+                            <div className="text-[10px] text-slate-400 font-mono">
+                              {evento.registro_uso.usuario.documento}
+                            </div>
+                          </>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-slate-600">{formatearFechaHora(evento.fecha_hora)}</td>
+                      <td className="py-3 px-3 font-mono text-[11px] text-slate-500">
+                        {evento.ip_origen || 'No registrada'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'activos' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Inventario de activos</h3>
+              <p className="text-xs text-slate-500 mt-1">
+                {totalActivos} activos registrados · {activosDisponibles} disponibles · {activosEnUso} en uso
               </p>
             </div>
 
-            <div className="flex items-center space-x-2">
-              <span className="text-xs text-slate-500 font-semibold">{filteredAssets.length} activos</span>
-            </div>
-          </div>
-
-          {/* Filter Bar */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
-            <div>
-              <label className="block font-semibold text-slate-600 mb-1">Buscar por QR o Serial</label>
+            <div className="flex flex-col sm:flex-row gap-2">
               <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                 <input
                   type="text"
-                  placeholder="Buscar..."
-                  value={assetSearch}
-                  onChange={e => setAssetSearch(e.target.value)}
-                  className="w-full pl-8 pr-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
+                  value={busquedaActivo}
+                  onChange={(e) => setBusquedaActivo(e.target.value)}
+                  placeholder="Buscar código, marca o serial..."
+                  className="w-full sm:w-64 pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-700"
                 />
               </div>
-            </div>
-
-            <div>
-              <label className="block font-semibold text-slate-600 mb-1">Tipo de Activo</label>
               <select
-                value={assetTypeFilter}
-                onChange={e => setAssetTypeFilter(e.target.value)}
-                className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
+                value={filtroTipo}
+                onChange={(e) => setFiltroTipo(e.target.value)}
+                className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-700"
               >
-                <option value="ALL">Todos los tipos</option>
-                <option value="Monitor">Monitores</option>
-                <option value="Teclado">Teclados</option>
-                <option value="Ratón">Ratones</option>
-                <option value="Torre">Torres CPU</option>
-                <option value="Todo-en-Uno">Todo-en-Uno (AIO)</option>
+                <option value="todos">Todos los tipos</option>
+                {tiposDisponibles.map((tipo) => (
+                  <option key={tipo} value={tipo}>
+                    {tipo}
+                  </option>
+                ))}
               </select>
-            </div>
-
-            <div>
-              <label className="block font-semibold text-slate-600 mb-1">Estado de Disponibilidad</label>
               <select
-                value={assetStateFilter}
-                onChange={e => setAssetStateFilter(e.target.value)}
-                className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
+                value={filtroEstado}
+                onChange={(e) => setFiltroEstado(e.target.value)}
+                className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-700"
               >
-                <option value="ALL">Todos los estados</option>
-                <option value="Disponible">Disponible</option>
-                <option value="En Uso">En Uso</option>
-                <option value="En Mantenimiento">En Mantenimiento</option>
-                <option value="De Baja">De Baja</option>
+                <option value="todos">Todos los estados</option>
+                <option value="disponible">Disponible</option>
+                <option value="en_uso">En uso</option>
+                <option value="en_mantenimiento">En mantenimiento</option>
+                <option value="dado_de_baja">Dado de baja</option>
               </select>
             </div>
           </div>
 
-          {/* Asset Table */}
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
-                  <th className="py-2.5 px-3">Código QR</th>
-                  <th className="py-2.5 px-3">Tipo</th>
-                  <th className="py-2.5 px-3">Marca / Modelo</th>
-                  <th className="py-2.5 px-3">Serial</th>
-                  <th className="py-2.5 px-3">Ambiente Asignado</th>
-                  <th className="py-2.5 px-3">Estado</th>
-                  <th className="py-2.5 px-3 text-right">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredAssets.map(asset => {
-                  const amb = ambientes.find(a => a.id === asset.ambienteId);
-                  return (
-                    <tr key={asset.codigo_qr} className="hover:bg-slate-50">
+          {cargando ? (
+            <div className="space-y-2 animate-pulse">
+              {[1, 2, 3, 4, 5].map((item) => (
+                <div key={item} className="h-12 bg-slate-100 rounded-xl" />
+              ))}
+            </div>
+          ) : activosFiltrados.length === 0 ? (
+            <div className="py-12 text-center text-xs text-slate-400 space-y-2">
+              <Laptop className="w-9 h-9 text-slate-300 mx-auto" />
+              <p className="font-semibold text-slate-600">
+                {datos.activos.length === 0
+                  ? 'No hay activos registrados.'
+                  : 'No hay activos que coincidan con los filtros.'}
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse min-w-[980px]">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+                    <th className="py-3 px-3">Código de barras</th>
+                    <th className="py-3 px-3">Tipo</th>
+                    <th className="py-3 px-3">Marca / Modelo</th>
+                    <th className="py-3 px-3">Serial</th>
+                    <th className="py-3 px-3">Ambiente</th>
+                    <th className="py-3 px-3">Estado</th>
+                    <th className="py-3 px-3">Registro</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {activosFiltrados.map((activo) => (
+                    <tr key={activo.id_activo} className="hover:bg-slate-50">
                       <td className="py-2.5 px-3 font-mono font-bold text-brand-900">
                         <button
-                          onClick={() => setSelectedBadgeAsset(asset)}
+                          onClick={() => setSelectedBadgeAsset(activo)}
                           className="hover:underline flex items-center gap-1"
                         >
                           <QrCode className="w-3.5 h-3.5 text-slate-400" />
-                          <span>{asset.codigo_qr}</span>
+                          <span>{activo.codigo_barras}</span>
                         </button>
                       </td>
-                      <td className="py-2.5 px-3 font-medium text-slate-900">{asset.tipo}</td>
-                      <td className="py-2.5 px-3 text-slate-700">{asset.marca}</td>
-                      <td className="py-2.5 px-3 font-mono text-[11px] text-slate-500">{asset.serial}</td>
-                      <td className="py-2.5 px-3 text-slate-600">
-                        {amb ? amb.nombre.split('-')[0] : asset.ambienteId}
-                        {asset.puestoNumero && ` (Puesto ${asset.puestoNumero})`}
+                      <td className="py-2.5 px-3 font-medium text-slate-900">
+                        <span className="inline-flex items-center gap-1.5">
+                          <IconoEquipo tipo={activo.tipo} />
+                          {etiquetaTipoActivo(activo.tipo)}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-700">
+                        {[activo.marca, activo.modelo].filter(Boolean).join(' · ') || 'Sin registrar'}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-[11px] text-slate-500">
+                        {activo.serial || 'N/D'}
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-700">
+                        {activo.ambiente
+                          ? `${activo.ambiente.nombre} (${activo.ambiente.codigo})`
+                          : activo.id_ambiente_actual
+                            ? `Ambiente #${activo.id_ambiente_actual}`
+                            : 'Sin asignar'}
                       </td>
                       <td className="py-2.5 px-3">
-                        <select
-                          value={asset.estado}
-                          onChange={e => actualizarEstadoActivo(asset.codigo_qr, e.target.value as EstadoActivo)}
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border cursor-pointer ${
-                            asset.estado === 'Disponible'
-                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                              : asset.estado === 'En Uso'
-                              ? 'bg-blue-100 text-blue-800 border-blue-300'
-                              : asset.estado === 'En Mantenimiento'
-                              ? 'bg-amber-100 text-amber-800 border-amber-300'
-                              : 'bg-red-100 text-red-800 border-red-300'
-                          }`}
-                        >
-                          <option value="Disponible">Disponible</option>
-                          <option value="En Uso">En Uso</option>
-                          <option value="En Mantenimiento">En Mantenimiento</option>
-                          <option value="De Baja">De Baja</option>
-                        </select>
+                        <EstiloEstado estado={activo.estado_actual} />
                       </td>
-                      <td className="py-2.5 px-3 text-right">
-                        <button
-                          onClick={() => setSelectedBadgeAsset(asset)}
-                          className="p-1.5 bg-slate-100 hover:bg-slate-200 text-brand-900 rounded-lg transition-colors"
-                          title="Ver e Imprimir Etiqueta QR"
-                        >
-                          <Tag className="w-3.5 h-3.5" />
-                        </button>
+                      <td className="py-2.5 px-3 text-slate-500">
+                        {formatearFechaHora(activo.fecha_registro)}
                       </td>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 3: CSV IMPORTER */}
-      {activeTab === 'csv' && (
-        <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-xs space-y-6">
-          <div>
-            <h3 className="text-base font-bold text-slate-900">
-              Importación Masiva de Datos mediante Archivo CSV
-            </h3>
-            <p className="text-xs text-slate-500">
-              Carga lotes masivos de inventario de activos o listas de aprendices matriculados en formato CSV estándar.
-            </p>
-          </div>
-
-          {/* Feedback */}
-          {csvResult && (
-            <div
-              className={`p-4 rounded-xl border text-xs flex items-center justify-between ${
-                csvResult.success
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                  : 'bg-red-50 text-red-800 border-red-200'
-              }`}
-            >
-              <div className="flex items-center space-x-2">
-                {csvResult.success ? <CheckCircle2 className="w-5 h-5 text-emerald-600" /> : <AlertCircle className="w-5 h-5 text-red-600" />}
-                <span>{csvResult.message}</span>
-              </div>
-              <button onClick={() => setCsvResult(null)} className="font-bold text-slate-400">✕</button>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 space-y-4">
-              <div className="flex items-center space-x-3">
-                <label className="text-xs font-bold text-slate-700">Tipo de Contenido CSV:</label>
-                <div className="flex bg-slate-100 p-1 rounded-xl text-xs font-semibold">
-                  <button
-                    type="button"
-                    onClick={() => setCsvEntity('activos')}
-                    className={`px-3 py-1.5 rounded-lg transition-all ${
-                      csvEntity === 'activos' ? 'bg-white text-brand-900 shadow-xs' : 'text-slate-600'
-                    }`}
-                  >
-                    Inventario de Activos
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCsvEntity('usuarios')}
-                    className={`px-3 py-1.5 rounded-lg transition-all ${
-                      csvEntity === 'usuarios' ? 'bg-white text-brand-900 shadow-xs' : 'text-slate-600'
-                    }`}
-                  >
-                    Usuarios / Aprendices
-                  </button>
-                </div>
-              </div>
-
-              {/* Input file para subir el CSV real directamente */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Cargar Archivo CSV desde el equipo:
-                </label>
-                <input
-                  type="file"
-                  accept=".csv,text/csv"
-                  onChange={handleFileUpload}
-                  className="w-full text-xs text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-brand-900 file:text-white hover:file:bg-brand-800 cursor-pointer bg-slate-50 border border-slate-300 rounded-xl"
-                />
-              </div>
-
-              <div>
-                <div className="flex justify-between items-center mb-1">
-                  <label className="text-xs font-bold text-slate-700">
-                    O contenido CSV (Vista previa / Editor):
-                  </label>
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={handleDownloadTemplate}
-                      className="text-xs font-bold text-brand-900 hover:underline flex items-center gap-1"
-                    >
-                      <Download className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Descargar Plantilla de Ejemplo</span>
-                    </button>
-                  </div>
-                </div>
-                <textarea
-                  rows={6}
-                  value={csvContent}
-                  onChange={e => setCsvContent(e.target.value)}
-                  placeholder={
-                    csvEntity === 'activos'
-                      ? 'codigo_qr,tipo,marca,serial,sedeId,ambienteId,puestoNumero,estado\nQR-MON-050,Monitor,Dell 24,SN-5501,sede-cgmlti,amb-101,11,Disponible'
-                      : 'documento,nombre,apellido,rol,email,fichaId\n1010,Sofia,Valencia,Aprendiz,sofia@aprendiz.edu.co,123456'
-                  }
-                  className="w-full p-3 font-mono text-xs bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-brand-700 focus:outline-none"
-                />
-              </div>
-
-              <div className="flex justify-end space-x-2">
-                <button
-                  type="button"
-                  onClick={() => setCsvContent('')}
-                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl"
-                >
-                  Limpiar
-                </button>
-                <button
-                  type="button"
-                  onClick={handleProcessCsv}
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md transition-colors flex items-center space-x-2"
-                >
-                  <UploadCloud className="w-4 h-4 text-white" />
-                  <span>Procesar e Importar al Sistema</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Helper Sidebar - Con overflow-x-auto para evitar desbordamiento */}
-            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs space-y-3 overflow-hidden">
-              <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
-                <FileSpreadsheet className="w-4 h-4 text-brand-900 shrink-0" />
-                <span>Formato de Columnas Requerido</span>
-              </h4>
-              {csvEntity === 'activos' ? (
-                <div className="space-y-2 text-slate-600">
-                  <p>Encabezados obligatorios para Activos:</p>
-                  <code className="block p-2 bg-white rounded border border-slate-200 text-[10px] font-mono text-slate-800 overflow-x-auto whitespace-nowrap">
-                    codigo_qr,tipo,marca,serial,sedeId,ambienteId,puestoNumero,estado
-                  </code>
-                  <p className="text-[11px] text-slate-500">
-                    Tipos admitidos: <code>Monitor, Teclado, Ratón, Torre, Todo-en-Uno</code>
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-2 text-slate-600">
-                  <p>Encabezados obligatorios para Usuarios:</p>
-                  <code className="block p-2 bg-white rounded border border-slate-200 text-[10px] font-mono text-slate-800 overflow-x-auto whitespace-nowrap">
-                    documento,nombre,apellido,rol,email,fichaId
-                  </code>
-                  <p className="text-[11px] text-slate-500">
-                    Roles admitidos: <code>Aprendiz, Instructor, Administrador</code>
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
         </div>
       )}
 
-      {/* TAB 4: TRIMESTRAL CLASS GENERATOR */}
-      {activeTab === 'generador' && (
-        <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-xs space-y-6">
-          <div>
-            <h3 className="text-base font-bold text-slate-900">
-              Generador Automatizado de Clases para el Trimestre
-            </h3>
-            <p className="text-xs text-slate-500">
-              Crea automáticamente las sesiones de formación programadas en el calendario según ficha, horario y ambiente.
-            </p>
-          </div>
-
-          <form onSubmit={handleGenerateClassesSubmit} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Ficha de Formación</label>
-              <select
-                value={genFicha}
-                onChange={e => setGenFicha(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
-              >
-                {fichas.map(f => (
-                  <option key={f.id} value={f.id}>
-                    Ficha {f.id} - {f.nombrePrograma.substring(0, 30)}...
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Instructor Titular</label>
-              <select
-                value={genInstructor}
-                onChange={e => setGenInstructor(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
-              >
-                {users.filter(u => u.rol === 'Instructor').map(u => (
-                  <option key={u.documento} value={u.documento}>
-                    {u.nombre} {u.apellido} (Doc: {u.documento})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Ambiente de Formación</label>
-              <select
-                value={genAmbiente}
-                onChange={e => setGenAmbiente(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
-              >
-                {ambientes.map(a => (
-                  <option key={a.id} value={a.id}>
-                    {a.nombre}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Fecha de Inicio</label>
-              <input
-                type="date"
-                value={genStartDate}
-                onChange={e => setGenStartDate(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
-              />
-            </div>
-
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Total Semanas del Trimestre</label>
-              <input
-                type="number"
-                min={1}
-                max={16}
-                value={genWeeks}
-                onChange={e => setGenWeeks(parseInt(e.target.value, 10))}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Hora Inicio</label>
-                <input
-                  type="time"
-                  value={genStartTime}
-                  onChange={e => setGenStartTime(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
-                />
-              </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Hora Fin</label>
-                <input
-                  type="time"
-                  value={genEndTime}
-                  onChange={e => setGenEndTime(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
-                />
-              </div>
-            </div>
-
-            <div className="sm:col-span-2 lg:col-span-3">
-              <label className="block font-bold text-slate-700 mb-1">Tema Base del Módulo</label>
-              <input
-                type="text"
-                value={genTema}
-                onChange={e => setGenTema(e.target.value)}
-                placeholder="Ejemplo: Desarrollo de Software, Bases de Datos..."
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
-              />
-            </div>
-
-            <div className="sm:col-span-2 lg:col-span-3 pt-2">
-              <button
-                type="submit"
-                className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold shadow-md transition-colors flex items-center space-x-2"
-              >
-                <Calendar className="w-4 h-4 text-white" />
-                <span>Generar Calendario de Clases</span>
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* TAB 5: SEDES & AMBIENTES */}
       {activeTab === 'ambientes' && (
-        <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-xs space-y-6">
-          <div>
-            <h3 className="text-base font-bold text-slate-900">
-              Sedes Institucionales y Ambientes de Formación
-            </h3>
-            <p className="text-xs text-slate-500">
-              Configuración de tipología de puestos (Ambiente 101 con Torres independientes vs Ambiente 102 con Todo-en-Uno).
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {ambientes.map(amb => {
-              const sede = sedes.find(s => s.id === amb.sedeId);
-              const roomAssets = activos.filter(a => a.ambienteId === amb.id);
-              const usedAssets = roomAssets.filter(a => a.estado === 'En Uso');
-
-              return (
-                <div key={amb.id} className="p-5 rounded-2xl border border-slate-200 bg-slate-50/50 space-y-3">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h4 className="font-bold text-slate-900 text-sm">{amb.nombre}</h4>
-                      <p className="text-[11px] text-slate-500">{sede?.nombre}</p>
-                    </div>
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        amb.tipoEquipamiento === 'All_in_One'
-                          ? 'bg-purple-100 text-purple-800 border border-purple-200'
-                          : 'bg-blue-100 text-blue-800 border border-blue-200'
-                      }`}
-                    >
-                      {amb.tipoEquipamiento === 'All_in_One' ? 'Todo-en-Uno (AIO)' : 'Torre + Periféricos'}
-                    </span>
-                  </div>
-
-                  <p className="text-xs text-slate-600">{amb.descripcion}</p>
-
-                  <div className="grid grid-cols-3 gap-2 text-center text-xs pt-2 border-t border-slate-200">
-                    <div className="bg-white p-2 rounded-lg border border-slate-200">
-                      <span className="text-[10px] text-slate-400 block font-semibold">Capacidad</span>
-                      <span className="font-bold text-slate-800">{amb.capacidadPuestos} Puestos</span>
-                    </div>
-                    <div className="bg-white p-2 rounded-lg border border-slate-200">
-                      <span className="text-[10px] text-slate-400 block font-semibold">Activos QR</span>
-                      <span className="font-bold text-brand-900">{roomAssets.length} Total</span>
-                    </div>
-                    <div className="bg-white p-2 rounded-lg border border-slate-200">
-                      <span className="text-[10px] text-slate-400 block font-semibold">En Uso</span>
-                      <span className="font-bold text-emerald-700">{usedAssets.length} Activos</span>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: ADD NEW ASSET */}
-      {showAddAssetModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
-            <h3 className="font-bold text-slate-900 text-base mb-1">
-              Dar de Alta Nuevo Activo Tecnológico
-            </h3>
-            <p className="text-xs text-slate-500 mb-4">
-              Genera una nueva etiqueta QR institucional para asociar a un puesto de trabajo.
-            </p>
-
-            <form onSubmit={handleCreateAssetSubmit} className="space-y-3 text-xs">
+        <div className="space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Código QR Único</label>
+                <h3 className="text-base font-bold text-slate-900">Ambientes de formación</h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  {totalAmbientes} ambientes reportados por la API, con su sede y equipamiento.
+                </p>
+              </div>
+              <div className="relative w-full md:w-72">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                 <input
                   type="text"
-                  required
-                  value={newAsset.codigo_qr}
-                  onChange={e => setNewAsset({ ...newAsset, codigo_qr: e.target.value.toUpperCase() })}
-                  placeholder="Ej. QR-MON-020"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono text-xs uppercase"
+                  value={busquedaAmbiente}
+                  onChange={(e) => setBusquedaAmbiente(e.target.value)}
+                  placeholder="Buscar ambiente o sede..."
+                  className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-700"
                 />
               </div>
+            </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Tipo de Activo</label>
-                  <select
-                    value={newAsset.tipo}
-                    onChange={e => setNewAsset({ ...newAsset, tipo: e.target.value as TipoActivo })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
-                  >
-                    <option value="Monitor">Monitor</option>
-                    <option value="Teclado">Teclado</option>
-                    <option value="Ratón">Ratón</option>
-                    <option value="Torre">Torre CPU</option>
-                    <option value="Todo-en-Uno">Todo-en-Uno (AIO)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Ambiente</label>
-                  <select
-                    value={newAsset.ambienteId}
-                    onChange={e => setNewAsset({ ...newAsset, ambienteId: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
-                  >
-                    {ambientes.map(a => (
-                      <option key={a.id} value={a.id}>
-                        {a.nombre.split('-')[0]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+            {cargando ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 animate-pulse">
+                {[1, 2, 3].map((item) => (
+                  <div key={item} className="h-36 bg-slate-100 rounded-xl" />
+                ))}
               </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Marca</label>
-                  <input
-                    type="text"
-                    required
-                    value={newAsset.marca}
-                    onChange={e => setNewAsset({ ...newAsset, marca: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Serial</label>
-                  <input
-                    type="text"
-                    required
-                    value={newAsset.serial}
-                    onChange={e => setNewAsset({ ...newAsset, serial: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono text-[11px]"
-                  />
-                </div>
+            ) : ambientesFiltrados.length === 0 ? (
+              <div className="py-12 text-center text-xs text-slate-400 space-y-2">
+                <MapPin className="w-9 h-9 text-slate-300 mx-auto" />
+                <p className="font-semibold text-slate-600">
+                  {datos.ambientes.length === 0
+                    ? 'No hay ambientes registrados.'
+                    : 'No hay ambientes que coincidan con la búsqueda.'}
+                </p>
               </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                {ambientesFiltrados.map((ambiente) => {
+                  const equipos = datos.activos.filter(
+                    (activo) => activo.id_ambiente_actual === ambiente.id_ambiente,
+                  ).length;
 
-              <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowAddAssetModal(false)}
-                  className="px-3 py-2 text-slate-600 hover:bg-slate-100 rounded-xl"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold shadow-sm"
-                >
-                  Guardar y Generar QR
-                </button>
+                  return (
+                    <div
+                      key={ambiente.id_ambiente}
+                      className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs hover:border-brand-400 transition-colors"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h4 className="font-bold text-slate-900 text-sm">
+                            Ambiente {ambiente.nombre}
+                          </h4>
+                          <p className="text-[11px] text-slate-500">Código {ambiente.codigo}</p>
+                        </div>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                            ambiente.tiene_torre
+                              ? 'bg-brand-900/10 text-brand-900 border-brand-300'
+                              : 'bg-slate-100 text-slate-600 border-slate-300'
+                          }`}
+                        >
+                          {ambiente.tiene_torre ? 'Con torre' : 'Sin torre'}
+                        </span>
+                      </div>
+
+                      <div className="mt-3 grid grid-cols-2 gap-2 text-[11px]">
+                        <div className="bg-slate-50 rounded-lg p-2">
+                          <span className="block text-slate-400">Capacidad</span>
+                          <strong className="text-slate-800">{ambiente.capacidad} puestos</strong>
+                        </div>
+                        <div className="bg-slate-50 rounded-lg p-2">
+                          <span className="block text-slate-400">Equipos</span>
+                          <strong className="text-slate-800">{equipos} activos</strong>
+                        </div>
+                      </div>
+
+                      <div className="mt-3 space-y-1 text-[11px] text-slate-600">
+                        <p className="flex items-center gap-1.5">
+                          <Layers className="w-3.5 h-3.5 text-slate-400" />
+                          {ambiente.tipo.replace(/_/g, ' ')}
+                        </p>
+                        <p className="flex items-center gap-1.5">
+                          <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                          {ambiente.sede?.nombre || `Sede #${ambiente.id_sede}`}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            </form>
+            )}
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6">
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <Database className="w-4 h-4 text-brand-700" />
+              Resumen de ambientes
+            </h3>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse min-w-[720px]">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+                    <th className="py-2.5 px-3">Ambiente</th>
+                    <th className="py-2.5 px-3">Sede</th>
+                    <th className="py-2.5 px-3">Tipo</th>
+                    <th className="py-2.5 px-3">Capacidad</th>
+                    <th className="py-2.5 px-3">Torre</th>
+                    <th className="py-2.5 px-3">Activos asignados</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {datos.ambientes.map((ambiente) => {
+                    const equipos = datos.activos.filter(
+                      (activo) => activo.id_ambiente_actual === ambiente.id_ambiente,
+                    ).length;
+
+                    return (
+                      <tr key={ambiente.id_ambiente} className="hover:bg-slate-50">
+                        <td className="py-2.5 px-3 font-semibold text-slate-900">
+                          {ambiente.nombre} <span className="font-mono text-[10px] text-slate-400">({ambiente.codigo})</span>
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700">
+                          {ambiente.sede?.nombre || `Sede #${ambiente.id_sede}`}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700">{ambiente.tipo.replace(/_/g, ' ')}</td>
+                        <td className="py-2.5 px-3 text-slate-700">{ambiente.capacidad}</td>
+                        <td className="py-2.5 px-3">
+                          {ambiente.tiene_torre ? (
+                            <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Sí
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-slate-500">
+                              <AlertCircle className="w-3.5 h-3.5" /> No
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700">{equipos}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
 
-      {/* QR BADGE MODAL */}
-      <QRBadgeModal
-        activo={selectedBadgeAsset}
-        onClose={() => setSelectedBadgeAsset(null)}
-      />
+      <QRBadgeModal activo={selectedBadgeAsset} onClose={() => setSelectedBadgeAsset(null)} />
     </div>
   );
 };

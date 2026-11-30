@@ -12,8 +12,26 @@ import { errorHandler } from './middlewares/errorHandler';
 
 export const app = express();
 
-// Middleware global
-app.use(cors());
+// Orígenes locales permitidos para el frontend (Vite usa 3000 y el equipo puede usar 5173).
+const ORIGEN_LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+const origenesConfigurados = (process.env.CORS_ORIGIN ?? '')
+  .split(',')
+  .map((origen) => origen.trim())
+  .filter(Boolean);
+
+// El frontend necesita enviar Authorization en cada petición autenticada.
+app.use(cors({
+  origin(origin: string | undefined, callback: (error: Error | null, allow?: boolean) => void) {
+    if (!origin || ORIGEN_LOCAL.test(origin) || origenesConfigurados.includes(origin)) {
+      return callback(null, true);
+    }
+
+    return callback(null, false);
+  },
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  optionsSuccessStatus: 204,
+}));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
