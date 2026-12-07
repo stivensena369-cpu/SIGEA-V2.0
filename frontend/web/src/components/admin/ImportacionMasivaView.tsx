@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import * as XLSX from 'xlsx';
 import { apiFetch } from '../../services/api';
 import type { ApiEnvelope } from '../../types';
@@ -11,12 +11,15 @@ import {
   ClipboardList,
   Download,
   FileSpreadsheet,
+  Info,
   Loader2,
   Play,
   UploadCloud,
 } from 'lucide-react';
 
 type TipoImportacion = 'activos' | 'aprendices' | 'programacion';
+type TipoPlantilla = 'activos' | 'programacion';
+type ClavePaso = TipoImportacion;
 
 interface DetalleImportacion {
   fila: number;
@@ -31,58 +34,90 @@ interface ResultadoImportacion {
   detalles: DetalleImportacion[];
 }
 
+interface MetaSofia {
+  fichaCodigo: string;
+  programaNombre: string;
+  totalLeidas: number;
+  activos: number;
+  filtrados: number;
+}
+
+interface EstadoPaso {
+  archivo: File | null;
+  filas: FilaPlantilla[];
+  cargandoArchivo: boolean;
+  procesando: boolean;
+  resultado: ResultadoImportacion | null;
+  error: string | null;
+  metaSofia: MetaSofia | null;
+}
+
 type FilaPlantilla = Record<string, string>;
 
-const COLOR_FONDO: string = '#F1F5F9';
-const COLOR_PRIMARIO: string = '#13223B';
-const COLOR_TEAL: string = '#0D9488';
+const ENCABEZADOS: Record<TipoPlantilla, string[]> = {
+  activos: ['Placa', 'Desc.', 'Atributos'],
+  programacion: ['ficha', 'documento_instructor', 'ambiente', 'fecha', 'hora_inicio', 'hora_fin', 'jornada'],
+};
 
-const EJEMPLO_ACTIVOS: FilaPlantilla[] = [
+const FILAS_EJEMPLO: Record<TipoPlantilla, (string | number)[][]> = {
+  activos: [
+    ['EJEMPLO-0001', 'Monitor Dell Optiplex 7010 (EJEMPLO)', 'SERIAL-EJEMPLO-0001'],
+    ['EJEMPLO-0002', 'Teclado Lenovo ThinkPad (EJEMPLO)', 'SERIAL-EJEMPLO-0002'],
+  ],
+  programacion: [
+    ['FICHA-EJEMPLO', 'DOCUMENTO-EJEMPLO', 'AMBIENTE-EJEMPLO', '2026-12-07', '08:00', '10:00', 'Mañana'],
+    ['FICHA-EJEMPLO', 'DOCUMENTO-EJEMPLO', 'AMBIENTE-EJEMPLO', '2026-12-08', '14:00', '16:00', 'Tarde'],
+  ],
+};
+
+const NOMBRES_DESCARGA: Record<TipoPlantilla, { vacia: string; ejemplo: string }> = {
+  activos: {
+    vacia: 'plantilla_activos_vacia.xlsx',
+    ejemplo: 'ejemplo_activos.xlsx',
+  },
+  programacion: {
+    vacia: 'plantilla_programacion_vacia.xlsx',
+    ejemplo: 'ejemplo_programacion.xlsx',
+  },
+};
+
+const PASOS: Array<{
+  numero: 1 | 2 | 3;
+  clave: ClavePaso;
+  titulo: string;
+  subtitulo: string;
+}> = [
   {
-    Placa: 'SGEA-0001',
-    'Desc.': 'Monitor Dell Optiplex 7010',
-    Atributos: 'SN-OPTIX-0001',
-    Tipo: 'monitor',
-    Ambiente: 'A01-IZQUIERDO',
+    numero: 1,
+    clave: 'activos',
+    titulo: 'Inventario de Activos',
+    subtitulo: 'inventario.xlsx · Activos',
   },
   {
-    Placa: 'SGEA-0002',
-    'Desc.': 'Torre Lenovo ThinkCentre M90',
-    Atributos: 'SN-TC-0002',
-    Tipo: 'torre',
-    Ambiente: 'A02-DERECHO',
+    numero: 2,
+    clave: 'aprendices',
+    titulo: 'Fichas y Aprendices',
+    subtitulo: 'reporte oficial · Sofía Plus',
+  },
+  {
+    numero: 3,
+    clave: 'programacion',
+    titulo: 'Programación Universal',
+    subtitulo: 'programacion.xlsx · Clases',
   },
 ];
 
-const EJEMPLO_APRENDICES: FilaPlantilla[] = [
-  {
-    Ficha: 'F001',
-    Documento: '10234567',
-    Nombres: 'Sofía',
-    Apellidos: 'Ramírez',
-    Email: 'sofia.ramirez@sigea.edu.co',
-    Estado: 'EN FORMACION',
-  },
-  {
-    Ficha: 'F002',
-    Documento: '10234568',
-    Nombres: 'Camila',
-    Apellidos: 'Torres',
-    Email: 'camila.torres@sigea.edu.co',
-    Estado: 'EN FORMACION',
-  },
-];
-
-const EJEMPLO_PROGRAMACION: FilaPlantilla[] = [
-  {
-    ficha: 'F001',
-    documento_instructor: '10234560',
-    ambiente: 'A01-IZQUIERDO',
-    fecha: '2026-12-07',
-    hora_inicio: '08:00',
-    hora_fin: '10:00',
-  },
-];
+function crearEstadoPaso(): EstadoPaso {
+  return {
+    archivo: null,
+    filas: [],
+    cargandoArchivo: false,
+    procesando: false,
+    resultado: null,
+    error: null,
+    metaSofia: null,
+  };
+}
 
 function valorCelda(fila: FilaPlantilla | undefined, claves: string[]): string {
   if (!fila) return '';
@@ -100,6 +135,14 @@ function valorCelda(fila: FilaPlantilla | undefined, claves: string[]): string {
 
 function normalizarTexto(valor?: string | null): string {
   return (valor ?? '').trim();
+}
+
+function normalizarComparacion(valor?: string | null): string {
+  return (valor ?? '')
+    .trim()
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
 }
 
 function normalizarTipo(valor?: string | null): string {
@@ -143,17 +186,31 @@ function descomponerDescripcion(descripcion?: string | null): { marca?: string; 
   return { marca, modelo: modelo || undefined };
 }
 
-async function leerFilasArchivo(file: File): Promise<FilaPlantilla[]> {
+function leerMatrizArchivo(workbook: XLSX.WorkBook): any[][] {
+  const hoja = workbook.Sheets[workbook.SheetNames[0]];
+  if (!hoja) return [];
+
+  return (XLSX.utils.sheet_to_json(hoja, {
+    header: 1,
+    defval: '',
+    raw: false,
+  }) ?? []) as any[][];
+}
+
+async function abrirWorkbook(file: File): Promise<XLSX.WorkBook> {
   const extension = file.name.split('.').pop()?.toLowerCase();
   const esTexto = extension === 'csv' || extension === 'txt';
 
-  const workbook = esTexto
+  return esTexto
     ? XLSX.read(await file.text(), { type: 'string' })
     : XLSX.read(await file.arrayBuffer(), { type: 'array' });
-  const hoja = workbook.Sheets[workbook.SheetNames[0]];
-  const matriz = (XLSX.utils.sheet_to_json(hoja, { header: 1, defval: '', raw: false }) ?? []) as any[][];
+}
 
-  if (!matriz || matriz.length === 0) return [];
+async function leerFilasArchivo(file: File): Promise<FilaPlantilla[]> {
+  const workbook = await abrirWorkbook(file);
+  const matriz = leerMatrizArchivo(workbook);
+
+  if (matriz.length === 0) return [];
 
   const headers = (matriz[0] ?? []).map((celda) => String(celda ?? '').trim());
   const filas: FilaPlantilla[] = [];
@@ -176,6 +233,152 @@ async function leerFilasArchivo(file: File): Promise<FilaPlantilla[]> {
   }
 
   return filas;
+}
+
+/**
+ * Parser del reporte oficial de Sofía Plus.
+ *
+ * Detecta la ficha y el programa en las primeras filas, ubica dinámicamente la
+ * fila de encabezados y conserva únicamente los aprendices EN FORMACION.
+ */
+async function leerReporteSofiaPlus(
+  file: File,
+): Promise<{ filas: FilaPlantilla[]; meta: MetaSofia }> {
+  const workbook = await abrirWorkbook(file);
+  const matriz = leerMatrizArchivo(workbook);
+
+  if (matriz.length === 0) {
+    throw new Error('El archivo no contiene datos para procesar.');
+  }
+
+  let fichaCodigo = '';
+  let programaNombre = '';
+
+  // La ficha de caracterización aparece en las primeras 6 filas del reporte.
+  for (let indice = 0; indice < Math.min(6, matriz.length); indice += 1) {
+    const fila = matriz[indice] ?? [];
+
+    for (let posicion = 0; posicion < fila.length; posicion += 1) {
+      const celda = String(fila[posicion] ?? '').trim();
+      if (!/ficha\s+de\s+caracterizaci[oó]n\s*:/i.test(celda)) continue;
+
+      const candidatos = [
+        celda.split(':').slice(1).join(':').trim(),
+        ...fila.slice(posicion + 1).map((valor) => String(valor ?? '').trim()),
+      ];
+
+      for (const candidato of candidatos) {
+        const coincidencia = candidato.match(/^\s*(\d{4,})\s*[-–—]\s*(.+)$/);
+        if (coincidencia) {
+          fichaCodigo = coincidencia[1].trim();
+          programaNombre = coincidencia[2].trim();
+          break;
+        }
+      }
+
+      if (fichaCodigo) break;
+    }
+
+    if (fichaCodigo) break;
+  }
+
+  if (!fichaCodigo) {
+    throw new Error(
+      'No se encontró "Ficha de Caracterización:" en las primeras filas. Verifica que sea el reporte oficial de Sofía Plus sin modificar.',
+    );
+  }
+
+  const celdasNormalizadas = (fila: any[]): string[] =>
+    (fila ?? []).map((celda) => normalizarComparacion(String(celda ?? '')));
+
+  let indiceEncabezado = -1;
+
+  for (let indice = 0; indice < matriz.length; indice += 1) {
+    const celdas = celdasNormalizadas(matriz[indice] ?? []);
+    const tieneDocumento = celdas.some(
+      (celda) => celda.includes('NUMERO DE DOCUMENTO') || (celda.includes('DOCUMENTO') && !celda.includes('TIPO')),
+    );
+    const tieneNombre = celdas.some((celda) => celda.includes('NOMBRE'));
+    const tieneApellido = celdas.some((celda) => celda.includes('APELLIDO'));
+    const tieneCorreo = celdas.some((celda) => celda.includes('CORREO'));
+    const tieneEstado = celdas.some((celda) => celda.includes('ESTADO'));
+
+    if (tieneDocumento && tieneNombre && tieneApellido && tieneCorreo && tieneEstado) {
+      indiceEncabezado = indice;
+      break;
+    }
+  }
+
+  if (indiceEncabezado < 0) {
+    throw new Error(
+      'No se encontró la fila de encabezados con "Número de Documento", "Nombre", "Apellidos", "Correo Electrónico" y "Estado".',
+    );
+  }
+
+  const encabezados = celdasNormalizadas(matriz[indiceEncabezado] ?? []);
+  const buscarIndice = (coincide: (celda: string) => boolean): number =>
+    encabezados.findIndex((celda) => coincide(celda));
+
+  const columnaDocumento = buscarIndice(
+    (celda) => celda.includes('NUMERO DE DOCUMENTO') || (celda.includes('DOCUMENTO') && !celda.includes('TIPO')),
+  );
+  const columnaNombres = buscarIndice((celda) => celda.includes('NOMBRE') && !celda.includes('APELLIDO'));
+  const columnaApellidos = buscarIndice((celda) => celda.includes('APELLIDO'));
+  const columnaEmail = buscarIndice((celda) => celda.includes('CORREO'));
+  const columnaEstado = buscarIndice((celda) => celda.includes('ESTADO'));
+
+  if (
+    columnaDocumento < 0 ||
+    columnaNombres < 0 ||
+    columnaApellidos < 0 ||
+    columnaEmail < 0 ||
+    columnaEstado < 0
+  ) {
+    throw new Error('El reporte de Sofía Plus no contiene todas las columnas requeridas.');
+  }
+
+  const filas: FilaPlantilla[] = [];
+  let totalLeidas = 0;
+  let filtrados = 0;
+
+  for (let indice = indiceEncabezado + 1; indice < matriz.length; indice += 1) {
+    const fila = matriz[indice] ?? [];
+    const documento = String(fila[columnaDocumento] ?? '').trim();
+    const nombres = String(fila[columnaNombres] ?? '').trim();
+    const apellidos = String(fila[columnaApellidos] ?? '').trim();
+    const email = String(fila[columnaEmail] ?? '').trim();
+    const estado = String(fila[columnaEstado] ?? '').trim();
+
+    if (!documento && !nombres && !apellidos && !email && !estado) continue;
+
+    totalLeidas += 1;
+
+    if (normalizarComparacion(estado) !== 'EN FORMACION') {
+      filtrados += 1;
+      continue;
+    }
+
+    filas.push({
+      Ficha: fichaCodigo,
+      Documento: documento,
+      Nombres: nombres,
+      Apellidos: apellidos,
+      Email: email,
+      Estado: estado,
+      Programa: programaNombre,
+    });
+  }
+
+  return {
+    filas,
+    meta: {
+      fichaCodigo,
+      programaNombre,
+      totalLeidas,
+      activos: filas.length,
+      filtrados,
+    },
+  };
 }
 
 function aRegistroActivo(fila: FilaPlantilla) {
@@ -210,6 +413,7 @@ function aRegistroAprendiz(fila: FilaPlantilla) {
     apellidos: normalizarTexto(valorCelda(fila, ['Apellidos', 'apellidos', 'apellido', 'Apellido'])),
     email,
     estado: valorCelda(fila, ['Estado', 'estado', 'estado_actual', 'situacion', 'Situacion']),
+    programa: valorCelda(fila, ['Programa', 'programa', 'nombre_programa', 'Programa de Formacion']),
   };
 }
 
@@ -224,150 +428,269 @@ function aRegistroProgramacion(fila: FilaPlantilla) {
     fecha: valorCelda(fila, ['fecha', 'Fecha', 'fecha_clase']),
     hora_inicio: valorCelda(fila, ['hora_inicio', 'horaInicio', 'Hora Inicio']),
     hora_fin: valorCelda(fila, ['hora_fin', 'horaFin', 'Hora Fin']),
+    jornada: valorCelda(fila, ['jornada', 'Jornada']),
   };
 }
 
 function esFilaEnFormacion(fila: FilaPlantilla): boolean {
   const estado = valorCelda(fila, ['Estado', 'estado', 'estado_actual', 'situacion', 'Situacion']);
-  return !estado || estado.toUpperCase() === 'EN FORMACION';
+  return !estado || normalizarComparacion(estado) === 'EN FORMACION';
+}
+
+function obtenerColumnas(datos: FilaPlantilla[]): string[] {
+  const columnas: string[] = [];
+
+  datos.forEach((fila) => {
+    Object.keys(fila).forEach((columna) => {
+      if (!columnas.includes(columna)) {
+        columnas.push(columna);
+      }
+    });
+  });
+
+  return columnas;
 }
 
 export const ImportacionMasivaView: React.FC = () => {
   const [paso, setPaso] = useState<1 | 2 | 3>(1);
-  const [tipo, setTipo] = useState<TipoImportacion>('activos');
-  const [archivo, setArchivo] = useState<File | null>(null);
-  const [filas, setFilas] = useState<FilaPlantilla[]>([]);
-  const [cargandoArchivo, setCargandoArchivo] = useState(false);
-  const [procesando, setProcesando] = useState(false);
-  const [resultado, setResultado] = useState<ResultadoImportacion | null>(null);
-  const [errorBackend, setErrorBackend] = useState<string | null>(null);
+  const [estados, setEstados] = useState<Record<ClavePaso, EstadoPaso>>(() => ({
+    activos: crearEstadoPaso(),
+    aprendices: crearEstadoPaso(),
+    programacion: crearEstadoPaso(),
+  }));
 
-  const manejarArchivo = async (file: File) => {
-    setArchivo(file);
-    setErrorBackend(null);
-    setResultado(null);
-    setCargandoArchivo(true);
+  const actualizarPaso = (clave: ClavePaso, cambios: Partial<EstadoPaso>) => {
+    setEstados((actuales) => ({
+      ...actuales,
+      [clave]: {
+        ...actuales[clave],
+        ...cambios,
+      },
+    }));
+  };
+
+  const manejarArchivo = async (clave: ClavePaso, file: File) => {
+    actualizarPaso(clave, {
+      archivo: file,
+      error: null,
+      resultado: null,
+      filas: [],
+      metaSofia: null,
+      cargandoArchivo: true,
+    });
 
     try {
-      const filasLeidas = await leerFilasArchivo(file);
-      setFilas(filasLeidas);
-    } catch {
-      setFilas([]);
-      setErrorBackend('No se pudo leer el archivo. Verifica que sea un .xlsx, .xls o .csv valido.');
+      if (clave === 'aprendices') {
+        const { filas, meta } = await leerReporteSofiaPlus(file);
+        actualizarPaso(clave, { filas, metaSofia: meta });
+      } else {
+        const filas = await leerFilasArchivo(file);
+        actualizarPaso(clave, { filas });
+      }
+    } catch (error) {
+      const mensaje =
+        error instanceof Error && error.message
+          ? error.message
+          : 'No se pudo leer el archivo. Verifica que sea un .xlsx, .xls o .csv válido.';
+
+      actualizarPaso(clave, {
+        filas: [],
+        metaSofia: null,
+        error: mensaje,
+      });
     } finally {
-      setCargandoArchivo(false);
+      actualizarPaso(clave, { cargandoArchivo: false });
     }
   };
 
-  const cargarPlantilla = (ejemplo: FilaPlantilla[]) => {
-    setArchivo(null);
-    setFilas(ejemplo);
-    setResultado(null);
-    setErrorBackend(null);
-  };
-
-  /** Genera y descarga una plantilla .xlsx real con los encabezados que espera el parser. */
-  const descargarPlantilla = (
-    tipo: TipoImportacion,
-    nombreArchivo: string,
-  ) => {
-    const filasPlantilla: (string | number)[][] =
-      tipo === 'activos'
-        ? [
-            ['Placa', 'Desc.', 'Atributos', 'Tipo', 'Ambiente'],
-            ['SGEA-0001', 'Monitor Dell Optiplex 7010', 'SN-OPTIX-0001', 'monitor', 'A01-IZQUIERDO'],
-          ]
-        : tipo === 'aprendices'
-          ? [
-              ['Ficha', 'Documento', 'Nombres', 'Apellidos', 'Email', 'Estado'],
-              ['F001', '10234567', 'Sofía', 'Ramírez', 'sofia.ramirez@sigea.edu.co', 'EN FORMACION'],
-            ]
-          : [
-              ['ficha', 'documento_instructor', 'ambiente', 'fecha', 'hora_inicio', 'hora_fin'],
-              ['F001', '10234560', 'A01-IZQUIERDO', '2026-12-07', '08:00', '10:00'],
-            ];
-
-    const hoja = XLSX.utils.aoa_to_sheet(filasPlantilla);
-    const libro = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(libro, hoja, 'Plantilla');
-    XLSX.writeFile(libro, nombreArchivo);
-  };
-
-  const importar = async (tipoActual: TipoImportacion, registros: Record<string, any>[]) => {
-    setProcesando(true);
-    setErrorBackend(null);
+  const importar = async (clave: ClavePaso, registros: Record<string, any>[]) => {
+    actualizarPaso(clave, { procesando: true, error: null });
 
     try {
-      const respuesta: ApiEnvelope<{ procesados: number; omitidos: number; detalles: DetalleImportacion[] }> =
-        await apiFetch('/importacion/masiva', {
-          method: 'POST',
-          body: JSON.stringify({ tipo: tipoActual, registros }),
-        });
+      const respuesta: ApiEnvelope<ResultadoImportacion> = await apiFetch('/importacion/masiva', {
+        method: 'POST',
+        body: JSON.stringify({ tipo: clave, registros }),
+      });
 
-      setResultado(respuesta.data);
+      actualizarPaso(clave, { resultado: respuesta.data });
     } catch (error) {
-      setResultado(null);
-      setErrorBackend(getErrorMessage(error));
+      actualizarPaso(clave, { resultado: null, error: getErrorMessage(error) });
     } finally {
-      setProcesando(false);
+      actualizarPaso(clave, { procesando: false });
     }
   };
 
   const importarActivos = async () => {
-    const registros = filas.map((fila) => aRegistroActivo(fila));
+    const registros = estados.activos.filas.map((fila) => aRegistroActivo(fila));
     await importar('activos', registros);
   };
 
   const importarAprendices = async () => {
-    const filasEnFormacion = filas.filter((fila) => esFilaEnFormacion(fila));
+    const filasEnFormacion = estados.aprendices.filas.filter((fila) => esFilaEnFormacion(fila));
     const registros = filasEnFormacion.map((fila) => aRegistroAprendiz(fila));
     await importar('aprendices', registros);
   };
 
   const generarClases = async () => {
-    await importar('programacion', filas.map((fila) => aRegistroProgramacion(fila)));
+    await importar(
+      'programacion',
+      estados.programacion.filas.map((fila) => aRegistroProgramacion(fila)),
+    );
   };
 
-  const columnas = useMemo(() => {
-    const columnasUnicas: string[] = [];
-    filas.forEach((fila) => {
-      Object.keys(fila).forEach((columna) => {
-        if (!columnasUnicas.includes(columna)) {
-          columnasUnicas.push(columna);
-        }
-      });
-    });
-    return columnasUnicas;
-  }, [filas]);
+  /** Genera un .xlsx que solo contiene la fila de encabezados. */
+  const descargarPlantillaVacia = (clave: TipoPlantilla) => {
+    const hoja = XLSX.utils.aoa_to_sheet([ENCABEZADOS[clave]]);
+    const libro = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(libro, hoja, 'Plantilla');
+    XLSX.writeFile(libro, NOMBRES_DESCARGA[clave].vacia);
+  };
 
-  const renderizarTabla = (datos: FilaPlantilla[]) => (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-xs border-collapse">
-        <thead>
-          <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
-            <th className="py-2.5 px-3">Fila</th>
-            {columnas.map((columna) => (
-              <th key={columna} className="py-2.5 px-3">
-                {columna}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100">
-          {datos.map((fila, indice) => (
-            <tr key={`${fila[fila ? Object.keys(fila)[0] : ''] ?? indice}`} className="hover:bg-slate-50">
-              <td className="py-2.5 px-3 text-slate-400">{indice + 2}</td>
+  /** Genera un .xlsx con filas ficticias marcadas como EJEMPLO. */
+  const descargarArchivoEjemplo = (clave: TipoPlantilla) => {
+    const hoja = XLSX.utils.aoa_to_sheet([ENCABEZADOS[clave], ...FILAS_EJEMPLO[clave]]);
+    const libro = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(libro, hoja, 'Ejemplo');
+    XLSX.writeFile(libro, NOMBRES_DESCARGA[clave].ejemplo);
+  };
+
+  const renderizarTabla = (datos: FilaPlantilla[]) => {
+    const columnas = obtenerColumnas(datos);
+
+    return (
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-xs border-collapse">
+          <thead>
+            <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+              <th className="py-2.5 px-3">Fila</th>
               {columnas.map((columna) => (
-                <td key={columna} className="py-2.5 px-3 text-slate-700">
-                  {fila[columna] || '—'}
-                </td>
+                <th key={columna} className="py-2.5 px-3">
+                  {columna}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {datos.map((fila, indice) => (
+              <tr key={`${indice}-${valorCelda(fila, columnas)}`} className="hover:bg-slate-50">
+                <td className="py-2.5 px-3 text-slate-400">{indice + 2}</td>
+                {columnas.map((columna) => (
+                  <td key={columna} className="py-2.5 px-3 text-slate-700">
+                    {fila[columna] || '—'}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  };
+
+  const renderizarError = (mensaje: string | null) =>
+    mensaje ? (
+      <div className="bg-red-50 border border-red-300 rounded-xl p-3 flex items-start gap-2">
+        <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+        <p className="text-xs text-red-700">{mensaje}</p>
+      </div>
+    ) : null;
+
+  const renderizarResultado = (resultado: ResultadoImportacion | null, plural: string) =>
+    resultado ? (
+      <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-3 space-y-2">
+        <div className="flex items-center gap-2 text-emerald-900 font-bold text-xs">
+          <CheckCircle2 className="w-4 h-4" /> Proceso finalizado
+        </div>
+        <p className="text-xs text-emerald-800">
+          {plural === 'clases' ? 'Procesadas' : 'Procesados'}: <strong>{resultado.procesados}</strong> ·{' '}
+          {plural === 'clases' ? 'Omitidas' : 'Omitidos'}: <strong>{resultado.omitidos}</strong>
+        </p>
+        {resultado.detalles?.length ? (
+          <ul className="text-[11px] text-emerald-700 space-y-1">
+            {resultado.detalles.map((detalle) => (
+              <li key={`${detalle.fila}-${detalle.identificador ?? 'fila'}`}>
+                Fila {detalle.fila}: {detalle.ok ? 'Correcto' : detalle.mensaje || 'Error'}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+    ) : null;
+
+  const renderizarDescargas = (clave: TipoPlantilla) => (
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5">
+        <div className="flex items-start gap-2">
+          <FileSpreadsheet className="w-4 h-4 text-[#13223B] shrink-0 mt-0.5" />
+          <div>
+            <p className="text-xs font-bold text-slate-900">Plantilla vacía</p>
+            <p className="text-[11px] text-slate-500 mt-1">
+              Solo incluye los encabezados <strong>{ENCABEZADOS[clave].join(', ')}</strong>. Úsala para
+              digitar la información desde cero.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => descargarPlantillaVacia(clave)}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-[#13223B] hover:bg-[#274E5D] transition-colors"
+        >
+          <Download className="w-4 h-4" /> Descargar plantilla vacía (.xlsx)
+        </button>
+      </div>
+
+      <div className="rounded-xl border border-teal-200 bg-teal-50/60 p-4 space-y-2.5">
+        <div className="flex items-start gap-2">
+          <Info className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
+          <div>
+            <p className="text-xs font-bold text-teal-900">Archivo de ejemplo</p>
+            <p className="text-[11px] text-teal-800 mt-1">
+              Incluye dos filas ficticias marcadas como <strong>EJEMPLO</strong> para mostrar qué
+              formato escribir en cada columna.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => descargarArchivoEjemplo(clave)}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-[#0D9488] hover:bg-teal-700 transition-colors"
+        >
+          <Download className="w-4 h-4" /> Descargar archivo de ejemplo (.xlsx)
+        </button>
+      </div>
     </div>
   );
+
+  const renderizarInput = (clave: ClavePaso, acepta: string) => (
+    <>
+      <input
+        type="file"
+        accept={acepta}
+        onChange={(evento) => {
+          const archivoSeleccionado = evento.target.files?.[0];
+          if (archivoSeleccionado) {
+            void manejarArchivo(clave, archivoSeleccionado);
+          }
+          evento.target.value = '';
+        }}
+        className="block w-full text-xs bg-slate-50 border border-slate-200 rounded-xl p-3 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-[#13223B] file:text-white file:text-xs file:font-bold hover:file:bg-[#274E5D]"
+      />
+      {estados[clave].cargandoArchivo && (
+        <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" /> Leyendo archivo...
+        </p>
+      )}
+      {estados[clave].archivo && !estados[clave].cargandoArchivo && (
+        <p className="text-[11px] text-slate-500">
+          Archivo seleccionado: <strong>{estados[clave].archivo?.name}</strong>
+        </p>
+      )}
+    </>
+  );
+
+  const estadoActivos = estados.activos;
+  const estadoAprendices = estados.aprendices;
+  const estadoProgramacion = estados.programacion;
 
   return (
     <div className="space-y-6">
@@ -386,15 +709,15 @@ export const ImportacionMasivaView: React.FC = () => {
         </div>
       </div>
 
-      {/* Pasoper */}
+      {/* Pasos */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {([1, 2, 3] as const).map((numero) => (
+        {PASOS.map((item) => (
           <button
-            key={numero}
+            key={item.numero}
             type="button"
-            onClick={() => setPaso(numero)}
+            onClick={() => setPaso(item.numero)}
             className={`text-left rounded-2xl border p-4 transition-colors ${
-              paso === numero
+              paso === item.numero
                 ? 'bg-[#13223B] border-[#13223B]'
                 : 'bg-white border-slate-200 hover:border-teal-400'
             }`}
@@ -402,287 +725,194 @@ export const ImportacionMasivaView: React.FC = () => {
             <div className="flex items-center gap-2">
               <span
                 className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-black ${
-                  paso === numero ? 'bg-[#0D9488] text-white' : 'bg-slate-100 text-slate-600'
+                  paso === item.numero ? 'bg-[#0D9488] text-white' : 'bg-slate-100 text-slate-600'
                 }`}
               >
-                {numero}
+                {item.numero}
               </span>
-              <span className={`text-xs font-bold ${paso === numero ? 'text-white' : 'text-slate-700'}`}>
-                {numero === 1 && 'Inventario de Activos'}
-                {numero === 2 && 'Fichas y Aprendices'}
-                {numero === 3 && 'Programación'}
+              <span className={`text-xs font-bold ${paso === item.numero ? 'text-white' : 'text-slate-700'}`}>
+                {item.titulo}
               </span>
             </div>
-            <p className={`text-[11px] mt-2 ${paso === numero ? 'text-white/70' : 'text-slate-400'}`}>
-              {numero === 1 && 'inventario.xlsx · Activos'}
-              {numero === 2 && 'aprendices.xlsx · Sofía Plus'}
-              {numero === 3 && 'programacion.xlsx · Clases'}
+            <p className={`text-[11px] mt-2 ${paso === item.numero ? 'text-white/70' : 'text-slate-400'}`}>
+              {item.subtitulo}
             </p>
           </button>
         ))}
       </div>
 
-      {/* Contenido por paso */}
+      {/* Paso 1 — Activos */}
       {paso === 1 && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
           <div>
-            <h4 className="text-sm font-bold text-slate-900">Paso 1 — Inventario de Activos (inventario.xlsx)</h4>
+            <h4 className="text-sm font-bold text-slate-900">Paso 1 — Inventario de Activos</h4>
             <p className="text-xs text-slate-500 mt-1">
               Sube el archivo con los equipos. Se extraen la <strong>Placa</strong>, la <strong>Desc.</strong> y los{' '}
               <strong>Atributos</strong> para registrar marca, modelo y serial.
             </p>
           </div>
 
-          <input
-            type="file"
-            accept=".xlsx,.xls,.csv"
-            onChange={(evento) => {
-              const archivoSeleccionado = evento.target.files?.[0];
-              if (archivoSeleccionado) {
-                void manejarArchivo(archivoSeleccionado);
-              }
-              evento.target.value = '';
-            }}
-            className="block w-full text-xs bg-slate-50 border border-slate-200 rounded-xl p-3 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-[#13223B] file:text-white file:text-xs file:font-bold hover:file:bg-[#274E5D]"
-          />
+          {renderizarInput('activos', '.xlsx,.xls,.csv')}
+          {renderizarDescargas('activos')}
 
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => cargarPlantilla(EJEMPLO_ACTIVOS)}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-[#13223B] bg-slate-100 hover:bg-slate-200 transition-colors"
-            >
-              <Download className="w-4 h-4" /> Cargar plantilla de ejemplo
-            </button>
-            <button
-              type="button"
-              onClick={() => descargarPlantilla('activos', 'plantilla_inventario_sigea.xlsx')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-[#13223B] bg-slate-100 hover:bg-slate-200 transition-colors"
-            >
-              <Download className="w-4 h-4" /> Descargar plantilla (.xlsx)
-            </button>
-            <button
-              type="button"
               onClick={() => void importarActivos()}
-              disabled={procesando || filas.length === 0}
+              disabled={estadoActivos.procesando || estadoActivos.filas.length === 0}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-[#0D9488] hover:bg-teal-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {procesando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
+              {estadoActivos.procesando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
               Importar Activos
             </button>
           </div>
 
-          {errorBackend && (
-            <div className="bg-red-50 border border-red-300 rounded-xl p-3 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-              <p className="text-xs text-red-700">{errorBackend}</p>
-            </div>
-          )}
+          {renderizarError(estadoActivos.error)}
 
-          {filas.length > 0 && (
+          {estadoActivos.filas.length > 0 && (
             <div className="space-y-2">
               <p className="text-xs font-bold text-slate-700">
-                Vista previa · {filas.length} {filas.length === 1 ? 'activo' : 'activos'}
+                Vista previa · {estadoActivos.filas.length}{' '}
+                {estadoActivos.filas.length === 1 ? 'activo' : 'activos'}
               </p>
-              {renderizarTabla(filas)}
+              {renderizarTabla(estadoActivos.filas)}
             </div>
           )}
 
-          {resultado && (
-            <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-3 space-y-2">
-              <div className="flex items-center gap-2 text-emerald-900 font-bold text-xs">
-                <CheckCircle2 className="w-4 h-4" /> Proceso finalizado
-              </div>
-              <p className="text-xs text-emerald-800">
-                Procesados: <strong>{resultado.procesados}</strong> · Omitidos:{' '}
-                <strong>{resultado.omitidos}</strong>
-              </p>
-              {resultado.detalles?.length ? (
-                <ul className="text-[11px] text-emerald-700 space-y-1">
-                  {resultado.detalles.map((detalle) => (
-                    <li key={`${detalle.fila}-${detalle.identificador ?? 'fila'}`}>
-                      Fila {detalle.fila}: {detalle.ok ? 'Correcto' : detalle.mensaje || 'Error'}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </div>
-          )}
+          {renderizarResultado(estadoActivos.resultado, 'activos')}
         </div>
       )}
 
+      {/* Paso 2 — Aprendices con parser oficial de Sofía Plus */}
       {paso === 2 && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
           <div>
-            <h4 className="text-sm font-bold text-slate-900">Paso 2 — Fichas y Aprendices Sofía Plus (aprendices.xlsx)</h4>
+            <h4 className="text-sm font-bold text-slate-900">Paso 2 — Fichas y Aprendices (Sofía Plus)</h4>
             <p className="text-xs text-slate-500 mt-1">
-              Sube el archivo con fichas y aprendices. Solo se importan las filas con estado{' '}
-              <strong>&quot;EN FORMACION&quot;</strong>.
+              Sube directamente el reporte oficial descargado desde Sofía Plus, sin modificar su
+              estructura ni sus encabezados.
             </p>
           </div>
 
-          <input
-            type="file"
-            accept=".xlsx,.xls,.csv"
-            onChange={(evento) => {
-              const archivoSeleccionado = evento.target.files?.[0];
-              if (archivoSeleccionado) {
-                void manejarArchivo(archivoSeleccionado);
-              }
-              evento.target.value = '';
-            }}
-            className="block w-full text-xs bg-slate-50 border border-slate-200 rounded-xl p-3 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-[#13223B] file:text-white file:text-xs file:font-bold hover:file:bg-[#274E5D]"
-          />
+          <div className="rounded-xl border border-teal-200 bg-teal-50/60 p-4 flex items-start gap-3">
+            <Info className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
+            <div className="space-y-1.5">
+              <p className="text-xs font-bold text-teal-900">Usa el reporte oficial de Sofía Plus</p>
+              <p className="text-[11px] text-teal-800 leading-relaxed">
+                Descarga el reporte en formato <strong>.xls</strong> o <strong>.xlsx</strong> y súbelo
+                tal cual. SIGEA detecta automáticamente la <strong>Ficha de Caracterización</strong>,
+                el nombre del programa y la fila de encabezados.
+              </p>
+              <p className="text-[11px] text-teal-800 leading-relaxed">
+                Solo se importan los aprendices con estado <strong>EN FORMACION</strong>. Los estados{' '}
+                <strong>CANCELADO</strong>, <strong>TRASLADADO</strong> y <strong>CERTIFICADO</strong>{' '}
+                se filtran automáticamente.
+              </p>
+            </div>
+          </div>
+
+          {renderizarInput('aprendices', '.xls,.xlsx')}
+
+          {estadoAprendices.metaSofia && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Ficha detectada</p>
+                <p className="text-sm font-black text-slate-900 mt-1">
+                  {estadoAprendices.metaSofia.fichaCodigo}
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Programa de formación</p>
+                <p className="text-xs font-bold text-slate-900 mt-1">
+                  {estadoAprendices.metaSofia.programaNombre || 'No reportado'}
+                </p>
+              </div>
+              <div className="rounded-xl border border-teal-200 bg-teal-50 p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-teal-700">
+                  Resultado del filtro
+                </p>
+                <p className="text-xs text-teal-900 mt-1">
+                  <strong>{estadoAprendices.metaSofia.activos}</strong> activos se importarán ·{' '}
+                  <strong>{estadoAprendices.metaSofia.filtrados}</strong> filtrados de{' '}
+                  {estadoAprendices.metaSofia.totalLeidas} leídos.
+                </p>
+              </div>
+            </div>
+          )}
 
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => cargarPlantilla(EJEMPLO_APRENDICES)}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-[#13223B] bg-slate-100 hover:bg-slate-200 transition-colors"
-            >
-              <Download className="w-4 h-4" /> Cargar plantilla de ejemplo
-            </button>
-            <button
-              type="button"
-              onClick={() => descargarPlantilla('aprendices', 'plantilla_aprendices_sigea.xlsx')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-[#13223B] bg-slate-100 hover:bg-slate-200 transition-colors"
-            >
-              <Download className="w-4 h-4" /> Descargar plantilla (.xlsx)
-            </button>
             <button
               type="button"
               onClick={() => void importarAprendices()}
-              disabled={procesando || filas.length === 0}
+              disabled={estadoAprendices.procesando || estadoAprendices.filas.length === 0}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-[#0D9488] hover:bg-teal-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {procesando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
-              Importar Aprendices
+              {estadoAprendices.procesando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
+              Importar Aprendices Activos
             </button>
           </div>
 
-          {errorBackend && (
-            <div className="bg-red-50 border border-red-300 rounded-xl p-3 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-              <p className="text-xs text-red-700">{errorBackend}</p>
-            </div>
-          )}
+          {renderizarError(estadoAprendices.error)}
 
-          {filas.length > 0 && (
+          {estadoAprendices.filas.length > 0 && (
             <div className="space-y-2">
               <p className="text-xs font-bold text-slate-700">
-                Vista previa · {filas.length} {filas.length === 1 ? 'fila' : 'filas'} cargadas
-                {filas.some((fila) => !esFilaEnFormacion(fila)) ? ' · solo se importan las en formación' : ''}
+                Vista previa · {estadoAprendices.filas.length}{' '}
+                {estadoAprendices.filas.length === 1 ? 'aprendiz activo' : 'aprendices activos'}
+                {estadoAprendices.metaSofia ? ' (solo EN FORMACION)' : ''}
               </p>
-              {renderizarTabla(filas)}
+              {renderizarTabla(estadoAprendices.filas)}
             </div>
           )}
 
-          {resultado && (
-            <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-3 space-y-2">
-              <div className="flex items-center gap-2 text-emerald-900 font-bold text-xs">
-                <CheckCircle2 className="w-4 h-4" /> Proceso finalizado
-              </div>
-              <p className="text-xs text-emerald-800">
-                Procesados: <strong>{resultado.procesados}</strong> · Omitidos:{' '}
-                <strong>{resultado.omitidos}</strong>
-              </p>
-              {resultado.detalles?.length ? (
-                <ul className="text-[11px] text-emerald-700 space-y-1">
-                  {resultado.detalles.map((detalle) => (
-                    <li key={`${detalle.fila}-${detalle.identificador ?? 'fila'}`}>
-                      Fila {detalle.fila}: {detalle.ok ? 'Correcto' : detalle.mensaje || 'Error'}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </div>
-          )}
+          {renderizarResultado(estadoAprendices.resultado, 'aprendices')}
         </div>
       )}
 
+      {/* Paso 3 — Programación Universal */}
       {paso === 3 && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
           <div>
-            <h4 className="text-sm font-bold text-slate-900">Paso 3 — Programación Trimestral (programacion.xlsx)</h4>
+            <h4 className="text-sm font-bold text-slate-900">Paso 3 — Programación Universal</h4>
             <p className="text-xs text-slate-500 mt-1">
               Sube el archivo con las columnas <strong>ficha</strong>, <strong>documento_instructor</strong>,{' '}
-              <strong>ambiente</strong>, <strong>fecha</strong>, <strong>hora_inicio</strong> y{' '}
-              <strong>hora_fin</strong>.
+              <strong>ambiente</strong>, <strong>fecha</strong>, <strong>hora_inicio</strong>,{' '}
+              <strong>hora_fin</strong> y <strong>jornada</strong>.
             </p>
           </div>
 
-          <input
-            type="file"
-            accept=".xlsx,.xls,.csv"
-            onChange={(evento) => {
-              const archivoSeleccionado = evento.target.files?.[0];
-              if (archivoSeleccionado) {
-                void manejarArchivo(archivoSeleccionado);
-              }
-              evento.target.value = '';
-            }}
-            className="block w-full text-xs bg-slate-50 border border-slate-200 rounded-xl p-3 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-[#13223B] file:text-white file:text-xs file:font-bold hover:file:bg-[#274E5D]"
-          />
+          {renderizarInput('programacion', '.xlsx,.xls,.csv')}
+          {renderizarDescargas('programacion')}
 
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => cargarPlantilla(EJEMPLO_PROGRAMACION)}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-[#13223B] bg-slate-100 hover:bg-slate-200 transition-colors"
-            >
-              <Download className="w-4 h-4" /> Cargar plantilla de ejemplo
-            </button>
-            <button
-              type="button"
-              onClick={() => descargarPlantilla('programacion', 'plantilla_programacion_sigea.xlsx')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-[#13223B] bg-slate-100 hover:bg-slate-200 transition-colors"
-            >
-              <Download className="w-4 h-4" /> Descargar plantilla (.xlsx)
-            </button>
-            <button
-              type="button"
               onClick={() => void generarClases()}
-              disabled={procesando || filas.length === 0}
+              disabled={estadoProgramacion.procesando || estadoProgramacion.filas.length === 0}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-[#0D9488] hover:bg-teal-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {procesando ? <Loader2 className="w-4 h-4 animate-spin" /> : <ClipboardList className="w-4 h-4" />}
+              {estadoProgramacion.procesando ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <ClipboardList className="w-4 h-4" />
+              )}
               Generar Clases del Trimestre
             </button>
           </div>
 
-          {errorBackend && (
-            <div className="bg-red-50 border border-red-300 rounded-xl p-3 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-              <p className="text-xs text-red-700">{errorBackend}</p>
-            </div>
-          )}
+          {renderizarError(estadoProgramacion.error)}
 
-          {filas.length > 0 && (
+          {estadoProgramacion.filas.length > 0 && (
             <div className="space-y-2">
-              <p className="text-xs font-bold text-slate-700">Vista previa · {filas.length} {filas.length === 1 ? 'clase' : 'clases'}</p>
-              {renderizarTabla(filas)}
+              <p className="text-xs font-bold text-slate-700">
+                Vista previa · {estadoProgramacion.filas.length}{' '}
+                {estadoProgramacion.filas.length === 1 ? 'clase' : 'clases'}
+              </p>
+              {renderizarTabla(estadoProgramacion.filas)}
             </div>
           )}
 
-          {resultado && (
-            <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-3 space-y-2">
-              <div className="flex items-center gap-2 text-emerald-900 font-bold text-xs">
-                <CheckCircle2 className="w-4 h-4" /> Proceso finalizado
-              </div>
-              <p className="text-xs text-emerald-800">
-                Procesadas: <strong>{resultado.procesados}</strong> · Omitidas: <strong>{resultado.omitidos}</strong>
-              </p>
-              {resultado.detalles?.length ? (
-                <ul className="text-[11px] text-emerald-700 space-y-1">
-                  {resultado.detalles.map((detalle) => (
-                    <li key={`${detalle.fila}-${detalle.identificador ?? 'fila'}`}>
-                      Fila {detalle.fila}: {detalle.ok ? 'Correcto' : detalle.mensaje || 'Error'}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </div>
-          )}
+          {renderizarResultado(estadoProgramacion.resultado, 'clases')}
         </div>
       )}
 
@@ -698,16 +928,16 @@ export const ImportacionMasivaView: React.FC = () => {
         </button>
 
         <div className="flex items-center gap-2">
-          {([1, 2, 3] as const).map((numero) => (
+          {PASOS.map((item) => (
             <button
-              key={numero}
+              key={item.numero}
               type="button"
-              onClick={() => setPaso(numero)}
+              onClick={() => setPaso(item.numero)}
               className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition-colors ${
-                paso === numero ? 'bg-[#13223B] text-white' : 'bg-slate-200 text-slate-600 hover:bg-slate-300'
+                paso === item.numero ? 'bg-[#13223B] text-white' : 'bg-slate-200 text-slate-600 hover:bg-slate-300'
               }`}
             >
-              {numero}
+              {item.numero}
             </button>
           ))}
         </div>

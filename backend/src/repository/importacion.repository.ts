@@ -1,6 +1,7 @@
 // backend/src/repository/importacion.repository.ts
 import { Prisma } from '@prisma/client';
 import type { ficha } from '@prisma/client';
+import { prisma } from '../database/prisma';
 
 /** Tipos de importación masiva soportados por el endpoint. */
 export type TipoImportacionMasiva = 'activos' | 'aprendices' | 'programacion';
@@ -18,6 +19,38 @@ export interface ResultadoImportacion {
   omitidos: number;
   detalles: DetalleImportacion[];
 }
+
+/** Datos ya cifrados que se persisten al registrar un instructor. */
+export interface NuevoInstructor {
+  documento: string;
+  nombres: string;
+  apellidos: string;
+  email: string;
+  password_hash: string;
+}
+
+/** Instructor expuesto por la API, sin el hash de la contraseña. */
+export interface InstructorListado {
+  id_usuario: number;
+  documento: string;
+  nombres: string;
+  apellidos: string;
+  email: string;
+  rol: string;
+  activo: boolean;
+  fecha_registro: Date;
+}
+
+const CAMPOS_INSTRUCTOR = {
+  id_usuario: true,
+  documento: true,
+  nombres: true,
+  apellidos: true,
+  email: true,
+  rol: true,
+  activo: true,
+  fecha_registro: true,
+} as const;
 
 // Devuelve el primer valor no vacío encontrando el registro por una de las claves indicadas.
 function valorCampo(registro: Record<string, any> | undefined, claves: string[]): string {
@@ -178,8 +211,20 @@ export class ImportacionRepository {
       }
 
       const fichaCodigo = valorCampo(registro, ['ficha', 'Ficha', 'codigo_ficha', 'Codigo Ficha']);
+      const programa = this.extraerPrograma(registro);
+      const programaId = await this.obtenerOCrearPrograma(
+        tx,
+        programa.nombre,
+        programa.codigo,
+        programa.duracionHoras,
+      );
       const ficha = fichaCodigo
-        ? await this.obtenerOFicha(tx, fichaCodigo, valorCampo(registro, ['jornada', 'Jornada', 'jornada']))
+        ? await this.obtenerOFicha(
+            tx,
+            fichaCodigo,
+            valorCampo(registro, ['jornada', 'Jornada', 'jornada']),
+            programaId,
+          )
         : null;
 
       if (!ficha) {
@@ -309,6 +354,35 @@ export class ImportacionRepository {
   }
 
   // ==========================================
+  // REGISTRO Y CONSULTA DE INSTRUCTORES
+  // ==========================================
+
+  /** Crea un instructor activo sin devolver nunca el hash de la contraseña. */
+  async crearInstructor(datos: NuevoInstructor): Promise<InstructorListado> {
+    return prisma.usuario.create({
+      data: {
+        documento: datos.documento,
+        nombres: datos.nombres,
+        apellidos: datos.apellidos,
+        email: datos.email,
+        password_hash: datos.password_hash,
+        rol: 'instructor',
+        activo: true,
+      },
+      select: CAMPOS_INSTRUCTOR,
+    });
+  }
+
+  /** Lista los instructores registrados, excluyendo el hash de la contraseña. */
+  async listarInstructores(): Promise<InstructorListado[]> {
+    return prisma.usuario.findMany({
+      where: { rol: 'instructor' },
+      orderBy: { fecha_registro: 'desc' },
+      select: CAMPOS_INSTRUCTOR,
+    });
+  }
+
+  // ==========================================
   // METODOS DE APOYO (CLIENTE DE TRANSACCION)
   // ==========================================
 
@@ -323,41 +397,138 @@ export class ImportacionRepository {
     return ambiente?.id_ambiente ?? null;
   }
 
+  /**
+   * Extrae el programa de formación desde el payload de aprendices.
+   * Acepta un nombre simple o un objeto { nombre, codigo, duracion_horas }.
+   */
+  private extraerPrograma(registro: Record<string, any>): {
+    nombre: string;
+    codigo: string;
+    duracionHoras: number;
+  } {
+    const valor = registro.programa ?? registro.Programa ?? registro.nombre_programa;
+    let nombre = '';
+    let codigo = valorCampo(registro, ['programa_codigo', 'codigo_programa', 'Codigo Programa']);
+    let duracionHoras = 0;
+
+    if (typeof valor === 'string') {
+      nombre = valor.trim();
+    } else if (valor && typeof valor === 'object') {
+      nombre = String(valor.nombre ?? valor.name ?? '').trim();
+      codigo = codigo || String(valor.codigo ?? valor.code ?? '').trim();
+      duracionHoras = Number(valor.duracion_horas ?? valor.duracionHoras ?? 0) || 0;
+    }
+
+    if (!nombre) {
+      nombre = valorCampo(registro, ['nombre_programa', 'programa_formacion', 'Programa de Formacion']);
+    }
+
+    return { nombre, codigo, duracionHoras };
+  }
+
+  /**
+   * Hace upsert del programa de formación recibido y devuelve su id.
+   * Si ya existe un programa con el mismo nombre se reutiliza para no duplicarlo.
+   */
+  private async obtenerOCrearPrograma(
+    tx: Prisma.TransactionClient,
+    nombre: string,
+    codigo: string,
+    duracionHoras: number,
+  ): Promise<number | null> {
+    const nombreLimpio = normalizarTexto(nombre);
+    const codigoLimpio = normalizarTexto(codigo);
+
+    if (!nombreLimpio && !codigoLimpio) return null;
+
+    if (nombreLimpio) {
+      const existente = await tx.programa_formacion.findFirst({
+        where: { nombre: { equals: nombreLimpio, mode: 'insensitive' } },
+        select: { id_programa: true },
+      });
+
+      if (existente) return existente.id_programa;
+    }
+
+    const codigoFinal = (codigoLimpio || this.generarCodigoPrograma(nombreLimpio)).slice(0, 50);
+    const duracion =
+      Number.isFinite(duracionHoras) && duracionHoras > 0 ? Math.round(duracionHoras) : 0;
+
+    const programa = await tx.programa_formacion.upsert({
+      where: { codigo: codigoFinal },
+      create: {
+        codigo: codigoFinal,
+        nombre: nombreLimpio || codigoFinal,
+        duracion_horas: duracion,
+      },
+      update: nombreLimpio ? { nombre: nombreLimpio } : {},
+      select: { id_programa: true },
+    });
+
+    return programa.id_programa;
+  }
+
+  private generarCodigoPrograma(nombre: string): string {
+    const base = nombre
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40);
+
+    return base || 'PROGRAMA-SIN-CODIGO';
+  }
+
   private async obtenerOFicha(
     tx: Prisma.TransactionClient,
     codigo: string,
     jornada?: string,
+    programaId?: number | null,
   ): Promise<ficha | null> {
     const fichaExistente = await tx.ficha.findUnique({
       where: { codigo },
     });
 
     if (fichaExistente) {
+      if (programaId && fichaExistente.id_programa !== programaId) {
+        return tx.ficha.update({
+          where: { codigo },
+          data: { id_programa: programaId },
+        });
+      }
+
       return fichaExistente;
     }
 
     const primeraCoordinacion = await tx.coordinacion.findFirst({
       orderBy: { id_coordinacion: 'asc' },
     });
-    const primeraPrograma = await tx.programa_formacion.findFirst({
-      orderBy: { id_programa: 'asc' },
-    });
+    const programaDestino =
+      programaId ??
+      (
+        await tx.programa_formacion.findFirst({
+          orderBy: { id_programa: 'asc' },
+          select: { id_programa: true },
+        })
+      )?.id_programa;
 
-    if (!primeraCoordinacion || !primeraPrograma) {
+    if (!primeraCoordinacion || !programaDestino) {
       return null;
     }
 
-    // Upsert de la ficha: si no existe se asocia a la primera coordinacion y programa de formacion.
+    // Upsert de la ficha: si no existe se asocia a la coordinacion base y al programa indicado.
     const fichaCreada = await tx.ficha.upsert({
       where: { codigo },
       create: {
         codigo,
         jornada: jornada || 'Nocturna',
-        id_programa: primeraPrograma.id_programa,
+        id_programa: programaDestino,
         id_coordinacion: primeraCoordinacion.id_coordinacion,
       },
       update: {
         jornada: jornada || 'Nocturna',
+        id_programa: programaDestino,
       },
     });
 

@@ -30,6 +30,14 @@ export class ActivoRepository {
     });
   }
 
+  // 3.1 READ (Código): Busca un equipo por su código de barras único
+  async obtenerActivoPorCodigo(codigo_barras: string): Promise<activo | null> {
+    return prisma.activo.findUnique({
+      where: { codigo_barras },
+      include: { ambiente: true },
+    });
+  }
+
   // 4. UPDATE: Modifica los datos de un equipo existente
   async actualizarActivo(id_activo: number, data: Prisma.activoUncheckedUpdateInput): Promise<activo> {
     return prisma.activo.update({

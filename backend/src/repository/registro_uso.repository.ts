@@ -40,11 +40,22 @@ export interface ActivoParaRegistro {
   fecha_baja: Date | null;
 }
 
+export interface NovedadPuesto {
+  id_activo: number;
+  tipo_novedad: string;
+  descripcion: string;
+}
+
 export interface CrearRegistroUsoData {
   id_usuario: number;
   id_clase: number;
   id_ambiente: number;
   activos: Array<{ id_activo: number }>;
+  novedadesIniciales?: NovedadPuesto[];
+}
+
+export interface FinalizarRegistroUsoData {
+  novedadesFinales?: NovedadPuesto[];
 }
 
 export class RegistroUsoRepository {
@@ -130,6 +141,9 @@ export class RegistroUsoRepository {
   async crearRegistroUso(
     data: CrearRegistroUsoData,
   ): Promise<RegistroUsoConRelaciones> {
+    const novedades = data.novedadesIniciales ?? [];
+    const idsConNovedad = new Set(novedades.map((novedad) => novedad.id_activo));
+
     return prisma.$transaction(async (tx) => {
       const registro = await tx.registro_uso.create({
         data: {
@@ -143,7 +157,9 @@ export class RegistroUsoRepository {
         data: data.activos.map((activo) => ({
           id_registro: registro.id_registro,
           id_activo: activo.id_activo,
-          estado_inicial: 'Operativo',
+          estado_inicial: idsConNovedad.has(activo.id_activo)
+            ? 'Con novedad'
+            : 'Operativo',
           estado_final: 'En uso',
         })),
       });
@@ -160,6 +176,29 @@ export class RegistroUsoRepository {
           id_ambiente_actual: data.id_ambiente,
         },
       });
+
+      // Reporte de estado inicial: novedad declarada por el aprendiz al abrir.
+      if (novedades.length > 0) {
+        await tx.novedad_activo.createMany({
+          data: novedades.map((novedad) => ({
+            id_activo: novedad.id_activo,
+            reportado_por: data.id_usuario,
+            rol_reportante: 'aprendiz',
+            id_clase: data.id_clase,
+            tipo_novedad: novedad.tipo_novedad,
+            descripcion: novedad.descripcion,
+          })),
+        });
+
+        await tx.reporte.createMany({
+          data: novedades.map((novedad) => ({
+            id_registro: registro.id_registro,
+            id_activo: novedad.id_activo,
+            tipo: 'Novedad inicial',
+            descripcion: novedad.descripcion,
+          })),
+        });
+      }
 
       await tx.auditoria.create({
         data: {
@@ -187,7 +226,10 @@ export class RegistroUsoRepository {
    */
   async finalizarRegistroUso(
     id_registro: number,
+    data: FinalizarRegistroUsoData = {},
   ): Promise<RegistroUsoConRelaciones | null> {
+    const novedades = data.novedadesFinales ?? [];
+
     return prisma.$transaction(async (tx) => {
       const registroAbierto = await tx.registro_uso.findFirst({
         where: {
@@ -196,6 +238,8 @@ export class RegistroUsoRepository {
         },
         select: {
           id_registro: true,
+          id_usuario: true,
+          id_clase: true,
         },
       });
 
@@ -215,12 +259,49 @@ export class RegistroUsoRepository {
         },
       });
 
+      // Todos los equipos se entregan operativos salvo los que tengan novedad.
       await tx.registro_uso_activo.updateMany({
         where: { id_registro },
         data: {
           estado_final: 'Operativo',
         },
       });
+
+      for (const novedad of novedades) {
+        await tx.registro_uso_activo.update({
+          where: {
+            id_registro_id_activo: {
+              id_registro,
+              id_activo: novedad.id_activo,
+            },
+          },
+          data: {
+            estado_final: 'Con novedad',
+          },
+        });
+      }
+
+      if (novedades.length > 0) {
+        await tx.novedad_activo.createMany({
+          data: novedades.map((novedad) => ({
+            id_activo: novedad.id_activo,
+            reportado_por: registroAbierto.id_usuario,
+            rol_reportante: 'aprendiz',
+            id_clase: registroAbierto.id_clase,
+            tipo_novedad: novedad.tipo_novedad,
+            descripcion: novedad.descripcion,
+          })),
+        });
+
+        await tx.reporte.createMany({
+          data: novedades.map((novedad) => ({
+            id_registro,
+            id_activo: novedad.id_activo,
+            tipo: 'Novedad final',
+            descripcion: novedad.descripcion,
+          })),
+        });
+      }
 
       await tx.activo.updateMany({
         where: {

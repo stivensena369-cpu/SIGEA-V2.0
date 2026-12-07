@@ -152,6 +152,19 @@ export interface ComponentePuesto {
   descripcion: string;
 }
 
+/** Novedad declarada por el aprendiz sobre un componente del puesto. */
+export interface NovedadReporte {
+  codigo_barras: string;
+  tipo_novedad: string;
+  descripcion: string;
+}
+
+/** Reporte de estado inicial o final de los equipos del puesto. */
+export interface ReportePuesto {
+  estado: 'Operativo' | 'Con novedad';
+  novedades?: NovedadReporte[];
+}
+
 /** Normaliza los roles del backend, que siempre llegan en minúsculas. */
 export function normalizarRol(rol?: string | null): RolUsuario {
   const valor = (rol ?? '').trim().toLowerCase();

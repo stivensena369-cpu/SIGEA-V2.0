@@ -1,5 +1,6 @@
 // backend/src/controller/activo.controller.ts
 import { Request, Response } from 'express';
+import { AppError } from '../middlewares/errorHandler';
 import { activoService } from '../service/activo.service';
 
 export class ActivoController {
@@ -33,6 +34,28 @@ export class ActivoController {
       return res.status(500).json({
         success: false,
         message: error.message || 'Error al obtener los activos'
+      });
+    }
+  }
+
+  // GET: Validar un código de barras antes de vincularlo al puesto
+  async validarCodigo(req: Request, res: Response) {
+    try {
+      const { codigo } = req.params;
+      const { tipo } = req.query;
+      const activo = await activoService.validarCodigoBarras(codigo, tipo);
+
+      return res.status(200).json({
+        success: true,
+        message: 'Código de barras validado correctamente',
+        data: activo,
+      });
+    } catch (error: any) {
+      const statusCode = error instanceof AppError ? error.statusCode : 400;
+
+      return res.status(statusCode).json({
+        success: false,
+        message: error.message || 'No se pudo validar el código de barras',
       });
     }
   }

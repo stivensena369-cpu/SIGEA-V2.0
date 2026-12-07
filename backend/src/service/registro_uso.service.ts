@@ -3,9 +3,15 @@ import { AppError } from '../middlewares/errorHandler';
 import { claseFormacionRepository } from '../repository/clase_formacion.repository';
 import {
   ActivoParaRegistro,
+  NovedadPuesto,
   registroUsoRepository,
 } from '../repository/registro_uso.repository';
 import { obtenerFechaHoyBogota } from '../utils/fecha';
+
+interface ReportePuesto {
+  estado?: unknown;
+  novedades?: unknown;
+}
 
 export class RegistroUsoService {
   /**
@@ -23,6 +29,7 @@ export class RegistroUsoService {
     id_usuario: number,
     codigos_barras: unknown,
     observaciones?: unknown,
+    reporteInicial?: unknown,
   ) {
     const codigos = this.normalizarCodigos(codigos_barras);
     this.validarObservaciones(observaciones);
@@ -110,18 +117,26 @@ export class RegistroUsoService {
     // Coherencia del puesto: componentes exactos y torre según el ambiente.
     this.validarComponentes(activos, clase.ambiente.tiene_torre);
 
+    // Reporte de estado inicial declarado por el aprendiz antes de confirmar.
+    const novedadesIniciales = this.normalizarNovedades(
+      reporteInicial,
+      activos,
+      'inicial',
+    );
+
     return registroUsoRepository.crearRegistroUso({
       id_usuario,
       id_clase: clase.id_clase,
       id_ambiente: clase.id_ambiente,
       activos: activos.map((activo) => ({ id_activo: activo.id_activo })),
+      novedadesIniciales,
     });
   }
 
   /**
    * Cierra el puesto abierto del aprendiz y libera sus activos.
    */
-  async finalizarPuesto(id_usuario: number) {
+  async finalizarPuesto(id_usuario: number, reporteFinal?: unknown) {
     const registroAbierto =
       await registroUsoRepository.obtenerRegistroAbiertoPorUsuario(id_usuario);
 
@@ -132,8 +147,25 @@ export class RegistroUsoService {
       );
     }
 
+    // Solo se pueden reportar novedades de los equipos del puesto abierto.
+    const activosDelPuesto: ActivoParaRegistro[] =
+      registroAbierto.registro_uso_activo.map((item) => ({
+        id_activo: item.id_activo,
+        codigo_barras: item.activo.codigo_barras,
+        tipo: item.activo.tipo,
+        estado_actual: item.activo.estado_actual,
+        fecha_baja: item.activo.fecha_baja,
+      }));
+
+    const novedadesFinales = this.normalizarNovedades(
+      reporteFinal,
+      activosDelPuesto,
+      'final',
+    );
+
     const registroFinalizado = await registroUsoRepository.finalizarRegistroUso(
       registroAbierto.id_registro,
+      { novedadesFinales },
     );
 
     // Protección ante dos cierres concurrentes del mismo puesto.
@@ -311,6 +343,146 @@ export class RegistroUsoService {
   private esEstadoDadoDeBaja(estado: string) {
     const normalizado = estado.trim().toLowerCase();
     return normalizado === 'dado de baja' || normalizado === 'dado_de_baja';
+  }
+
+  /**
+   * Normaliza el reporte de estado (inicial o final) enviado por el cliente.
+   * La descripción es obligatoria cuando se declara una novedad.
+   */
+  private normalizarNovedades(
+    reporte: unknown,
+    activos: ActivoParaRegistro[],
+    momento: 'inicial' | 'final',
+  ): NovedadPuesto[] {
+    if (reporte === undefined || reporte === null) {
+      return [];
+    }
+
+    if (
+      typeof reporte !== 'object' ||
+      Array.isArray(reporte)
+    ) {
+      throw new AppError(
+        `El reporte ${momento} debe ser un objeto con el estado y las novedades.`,
+        400,
+      );
+    }
+
+    const { estado, novedades } = reporte as Record<string, unknown>;
+    let declaraNovedad = false;
+
+    if (estado !== undefined && estado !== null) {
+      if (typeof estado !== 'string') {
+        throw new AppError(
+          `El estado ${momento} debe ser "Operativo" o "Con novedad".`,
+          400,
+        );
+      }
+
+      const estadoNormalizado = estado.trim().toLowerCase();
+
+      if (estadoNormalizado !== 'operativo' && estadoNormalizado !== 'con novedad') {
+        throw new AppError(
+          `El estado ${momento} debe ser "Operativo" o "Con novedad".`,
+          400,
+        );
+      }
+
+      declaraNovedad = estadoNormalizado === 'con novedad';
+    }
+
+    if (novedades === undefined || novedades === null) {
+      if (declaraNovedad) {
+        throw new AppError(
+          `Debes indicar el componente afectado y la descripción de la novedad ${momento}.`,
+          400,
+        );
+      }
+      return [];
+    }
+
+    if (!Array.isArray(novedades)) {
+      throw new AppError(
+        `Las novedades ${momento} deben enviarse como una lista.`,
+        400,
+      );
+    }
+
+    if (novedades.length === 0) {
+      if (declaraNovedad) {
+        throw new AppError(
+          `Debes indicar el componente afectado y la descripción de la novedad ${momento}.`,
+          400,
+        );
+      }
+      return [];
+    }
+
+    const activoPorCodigo = new Map(
+      activos.map((activo) => [activo.codigo_barras, activo]),
+    );
+    const idsReportados = new Set<number>();
+    const resultado: NovedadPuesto[] = [];
+
+    for (const item of novedades) {
+      if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+        throw new AppError(
+          `Cada novedad ${momento} debe incluir código, tipo y descripción.`,
+          400,
+        );
+      }
+
+      const {
+        codigo_barras,
+        tipo_novedad,
+        descripcion,
+      } = item as Record<string, unknown>;
+
+      if (typeof codigo_barras !== 'string' || codigo_barras.trim() === '') {
+        throw new AppError(
+          `Debes indicar el componente afectado en la novedad ${momento}.`,
+          400,
+        );
+      }
+
+      const codigo = codigo_barras.trim();
+      const activo = activoPorCodigo.get(codigo);
+
+      if (!activo) {
+        throw new AppError(
+          `El código ${codigo} no pertenece al puesto que estás registrando.`,
+          400,
+        );
+      }
+
+      if (idsReportados.has(activo.id_activo)) {
+        throw new AppError(
+          'No puedes reportar dos novedades para el mismo componente.',
+          400,
+        );
+      }
+
+      if (typeof descripcion !== 'string' || descripcion.trim() === '') {
+        throw new AppError(
+          `La descripción de la novedad ${momento} es obligatoria.`,
+          400,
+        );
+      }
+
+      const tipoNovedad =
+        typeof tipo_novedad === 'string' && tipo_novedad.trim() !== ''
+          ? tipo_novedad.trim().slice(0, 30)
+          : 'Funcional';
+
+      resultado.push({
+        id_activo: activo.id_activo,
+        tipo_novedad: tipoNovedad,
+        descripcion: descripcion.trim(),
+      });
+      idsReportados.add(activo.id_activo);
+    }
+
+    return resultado;
   }
 }
 

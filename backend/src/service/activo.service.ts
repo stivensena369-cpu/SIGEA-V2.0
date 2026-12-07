@@ -1,6 +1,9 @@
 // backend/src/service/activo.service.ts
 import { activoRepository } from '../repository/activo.repository';
+import { AppError } from '../middlewares/errorHandler';
 import { Prisma } from '@prisma/client';
+
+const TIPOS_VALIDOS = new Set(['monitor', 'teclado', 'mouse', 'torre']);
 
 export class ActivoService {
   
@@ -15,6 +18,65 @@ export class ActivoService {
   // 2. READ (Todos): Obtiene la lista completa del inventario
   async obtenerActivos() {
     return activoRepository.obtenerTodosLosActivos();
+  }
+
+  // 2.1 VALIDACIÓN INMEDIATA: Verifica un código antes de vincularlo al puesto.
+  async validarCodigoBarras(codigo: unknown, tipo?: unknown) {
+    const codigoLimpio = typeof codigo === 'string' ? codigo.trim() : '';
+
+    if (!codigoLimpio) {
+      throw new AppError(
+        'El código de barras ingresado no existe en el inventario.',
+        404,
+      );
+    }
+
+    const activo = await activoRepository.obtenerActivoPorCodigo(codigoLimpio);
+
+    if (!activo) {
+      throw new AppError(
+        'El código de barras ingresado no existe en el inventario.',
+        404,
+      );
+    }
+
+    const estado = this.normalizarEstado(activo.estado_actual);
+
+    if (
+      activo.fecha_baja !== null ||
+      estado === 'dado de baja' ||
+      estado === 'en mantenimiento'
+    ) {
+      throw new AppError('Este equipo no está disponible actualmente.', 409);
+    }
+
+    if (estado === 'en uso') {
+      throw new AppError(
+        'Este equipo ya está vinculado a otro aprendiz en este momento.',
+        409,
+      );
+    }
+
+    if (tipo !== undefined && tipo !== null && String(tipo).trim() !== '') {
+      const tipoEsperado = this.normalizarTipo(String(tipo));
+      const tipoReal = this.normalizarTipo(activo.tipo);
+
+      if (!tipoEsperado) {
+        throw new AppError(
+          'El tipo de componente solicitado no es válido. Usa monitor, teclado, mouse o torre.',
+          400,
+        );
+      }
+
+      if (tipoEsperado !== tipoReal) {
+        throw new AppError(
+          `El código pertenece a un ${this.etiquetaTipo(tipoReal)}, no a un ${this.etiquetaTipo(tipoEsperado)}.`,
+          400,
+        );
+      }
+    }
+
+    return activo;
   }
 
   // 3. READ (Uno): Busca un activo y valida si existe
@@ -36,6 +98,38 @@ export class ActivoService {
   async eliminarActivo(id_activo: number) {
     await this.obtenerActivoPorId(id_activo); // Valida existencia
     return activoRepository.eliminarActivo(id_activo);
+  }
+
+  /** Normaliza los estados del inventario para compararlos sin ambigüedad. */
+  private normalizarEstado(estado: string): string {
+    return (estado ?? '')
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/_/g, ' ');
+  }
+
+  /** Convierte cualquier variante de tipo en el identificador operativo. */
+  private normalizarTipo(tipo: string): string | null {
+    const valor = (tipo ?? '')
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+
+    if (valor === 'raton') return 'mouse';
+    if (valor === 'cpu') return 'torre';
+
+    return TIPOS_VALIDOS.has(valor) ? valor : null;
+  }
+
+  private etiquetaTipo(tipo: string | null): string {
+    if (tipo === 'monitor') return 'monitor';
+    if (tipo === 'teclado') return 'teclado';
+    if (tipo === 'mouse') return 'mouse';
+    if (tipo === 'torre') return 'torre';
+    return 'activo';
   }
 }
 

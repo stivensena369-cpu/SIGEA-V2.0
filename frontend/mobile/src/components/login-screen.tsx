@@ -326,7 +326,7 @@ export function LoginScreen() {
                   color={theme.accent}
                 />
                 <Text style={[styles.infoTitle, { color: theme.slate700 }]}>
-                  Acceso conectado a la API y a PostgreSQL
+                  Acceso institucional habilitado
                 </Text>
               </View>
               <Text style={[styles.infoText, { color: theme.textSecondary }]}>

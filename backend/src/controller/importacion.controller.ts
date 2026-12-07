@@ -34,6 +34,55 @@ export class ImportacionController {
       });
     }
   }
+
+  /**
+   * POST /api/importacion/instructores
+   * Registro rápido de instructores (HU-SIGEA-018).
+   */
+  async crearInstructor(req: Request, res: Response) {
+    try {
+      const { documento, nombres, apellidos, email, password } = req.body ?? {};
+
+      const instructor = await importacionService.registrarInstructor({
+        documento,
+        nombres,
+        apellidos,
+        email,
+        password,
+      });
+
+      return res.status(201).json({
+        success: true,
+        message: 'Instructor registrado exitosamente',
+        data: instructor,
+      });
+    } catch (error: any) {
+      return res.status(400).json({
+        success: false,
+        message: error.message || 'Error al registrar el instructor',
+      });
+    }
+  }
+
+  /**
+   * GET /api/importacion/instructores
+   * Lista los instructores registrados sin exponer su contraseña.
+   */
+  async listarInstructores(_req: Request, res: Response) {
+    try {
+      const instructores = await importacionService.listarInstructores();
+
+      return res.status(200).json({
+        success: true,
+        data: instructores,
+      });
+    } catch (error: any) {
+      return res.status(500).json({
+        success: false,
+        message: error.message || 'Error al listar los instructores',
+      });
+    }
+  }
 }
 
 export const importacionController = new ImportacionController();

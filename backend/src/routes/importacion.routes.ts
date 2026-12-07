@@ -13,4 +13,19 @@ router.post(
   (req, res) => importacionController.procesarMasiva(req, res),
 );
 
+// Registro rápido y consulta de instructores (HU-SIGEA-018).
+router.get(
+  '/instructores',
+  verifyToken,
+  requireRole(['administrador']),
+  (req, res) => importacionController.listarInstructores(req, res),
+);
+
+router.post(
+  '/instructores',
+  verifyToken,
+  requireRole(['administrador']),
+  (req, res) => importacionController.crearInstructor(req, res),
+);
+
 export default router;

@@ -1,8 +1,14 @@
 // backend/src/routes/activo.routes.ts
 import { Router } from 'express';
 import { activoController } from '../controller/activo.controller';
+import { verifyToken } from '../middlewares/auth.middleware';
 
 const router = Router();
+
+// Validación inmediata del código de barras antes de vincularlo a un puesto.
+router.get('/validar/:codigo', verifyToken, (req, res) =>
+  activoController.validarCodigo(req, res),
+);
 
 // Definición de endpoints HTTP para la entidad Activo
 router.post('/', (req, res) => activoController.crear(req, res));

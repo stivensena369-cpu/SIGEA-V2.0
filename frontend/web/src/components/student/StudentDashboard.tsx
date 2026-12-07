@@ -5,6 +5,7 @@ import {
   ClaseActiva,
   ComponentePuesto,
   RegistroUso,
+  ReportePuesto,
   TipoComponente,
   esActivoDisponible,
   etiquetaTipoActivo,
@@ -19,6 +20,7 @@ import {
   getClaseActiva,
   getHistorialRegistros,
   registrarPuestoUso,
+  validarCodigoActivo,
 } from '../../services/api';
 import {
   formatearDuracion,
@@ -52,6 +54,7 @@ import {
   Trash2,
   ExternalLink,
   ShieldCheck,
+  ClipboardList,
 } from 'lucide-react';
 
 type EstadoCarga = 'cargando' | 'listo' | 'sin-clase' | 'error';
@@ -68,6 +71,8 @@ const SLOT_TORRE: ComponentePuesto = {
   etiqueta: 'Torre CPU',
   descripcion: 'Unidad central del computador',
 };
+
+const TIPOS_NOVEDAD = ['Funcional', 'Físico', 'Eléctrico', 'Otro'];
 
 function IconoComponente({ tipo }: { tipo: TipoComponente }) {
   if (tipo === 'teclado') return <Keyboard className="w-6 h-6" />;
@@ -94,11 +99,25 @@ export const StudentDashboard: React.FC = () => {
   const [erroresSlot, setErroresSlot] = useState<Partial<Record<TipoComponente, string>>>({});
   const [scannerType, setScannerType] = useState<TipoComponente | null>(null);
   const [selectedBadgeAsset, setSelectedBadgeAsset] = useState<Activo | null>(null);
+  const [validandoSlot, setValidandoSlot] = useState<TipoComponente | null>(null);
 
   const [registrando, setRegistrando] = useState(false);
   const [finalizando, setFinalizando] = useState(false);
   const [showFinalizeModal, setShowFinalizeModal] = useState(false);
   const [toast, setToast] = useState<Toast>(null);
+
+  // Reporte de estado inicial antes de confirmar el puesto.
+  const [showInitialModal, setShowInitialModal] = useState(false);
+  const [initialEstado, setInitialEstado] = useState<'Operativo' | 'Con novedad'>('Operativo');
+  const [initialNovedadTipo, setInitialNovedadTipo] = useState<TipoComponente>('monitor');
+  const [initialTipoNovedad, setInitialTipoNovedad] = useState('Funcional');
+  const [initialDescripcion, setInitialDescripcion] = useState('');
+
+  // Reporte final de entrega antes de cerrar el registro.
+  const [finalEstado, setFinalEstado] = useState<'Operativo' | 'Con novedad'>('Operativo');
+  const [finalNovedadCodigo, setFinalNovedadCodigo] = useState('');
+  const [finalTipoNovedad, setFinalTipoNovedad] = useState('Funcional');
+  const [finalDescripcion, setFinalDescripcion] = useState('');
 
   const aviso = useCallback((success: boolean, message: string) => {
     setToast({ success, message });
@@ -192,7 +211,7 @@ export const StudentDashboard: React.FC = () => {
   const progreso = totalSlots === 0 ? 0 : Math.round((listos / totalSlots) * 100);
   const puestoCompleto = totalSlots > 0 && listos === totalSlots;
 
-  const vincularCodigo = (tipo: TipoComponente, codigo: string) => {
+  const vincularCodigo = async (tipo: TipoComponente, codigo: string) => {
     const limpio = codigo.trim();
 
     if (!limpio) {
@@ -212,10 +231,22 @@ export const StudentDashboard: React.FC = () => {
       return;
     }
 
-    setCodigos((prev) => ({ ...prev, [tipo]: limpio }));
-    setBorradores((prev) => ({ ...prev, [tipo]: '' }));
-    setErroresSlot((prev) => ({ ...prev, [tipo]: undefined }));
+    // Cierra el selector para que el error o el éxito se vea en la tarjeta.
     setScannerType(null);
+    setValidandoSlot(tipo);
+
+    try {
+      // Validación inmediata contra PostgreSQL antes de marcar el componente.
+      await validarCodigoActivo(limpio, tipo);
+
+      setCodigos((prev) => ({ ...prev, [tipo]: limpio }));
+      setBorradores((prev) => ({ ...prev, [tipo]: '' }));
+      setErroresSlot((prev) => ({ ...prev, [tipo]: undefined }));
+    } catch (error) {
+      setErroresSlot((prev) => ({ ...prev, [tipo]: getErrorMessage(error) }));
+    } finally {
+      setValidandoSlot(null);
+    }
   };
 
   const quitarCodigo = (tipo: TipoComponente) => {
@@ -226,7 +257,7 @@ export const StudentDashboard: React.FC = () => {
     });
   };
 
-  const confirmarPuesto = async () => {
+  const confirmarPuesto = async (reporteInicial: ReportePuesto) => {
     if (!puestoCompleto) {
       aviso(false, 'Debes vincular todos los componentes obligatorios antes de confirmar.');
       return;
@@ -242,14 +273,17 @@ export const StudentDashboard: React.FC = () => {
     setRegistrando(true);
 
     try {
-      const respuesta = await registrarPuestoUso(codigosEnviar);
+      const respuesta = await registrarPuestoUso(codigosEnviar, reporteInicial);
       setCodigos({});
       setBorradores({});
       setErroresSlot({});
+      setShowInitialModal(false);
+      setInitialDescripcion('');
       aviso(true, respuesta.message || 'Puesto de trabajo registrado exitosamente.');
       await Promise.all([cargarClase(true), cargarHistorial(), cargarInventario()]);
     } catch (error) {
       aviso(false, getErrorMessage(error));
+      setShowInitialModal(false);
 
       if (error instanceof ApiError && error.status === 409) {
         await cargarClase(true);
@@ -259,21 +293,100 @@ export const StudentDashboard: React.FC = () => {
     }
   };
 
-  const confirmarFinalizacion = async () => {
+  const abrirReporteInicial = () => {
+    setInitialEstado('Operativo');
+    setInitialNovedadTipo(slots[0]?.tipo ?? 'monitor');
+    setInitialTipoNovedad('Funcional');
+    setInitialDescripcion('');
+    setShowInitialModal(true);
+  };
+
+  const enviarReporteInicial = () => {
+    if (initialEstado === 'Con novedad') {
+      const codigo = codigos[initialNovedadTipo];
+
+      if (!codigo) {
+        aviso(false, 'Selecciona el componente afectado por la novedad.');
+        return;
+      }
+
+      if (!initialDescripcion.trim()) {
+        aviso(false, 'La descripción de la novedad inicial es obligatoria.');
+        return;
+      }
+
+      void confirmarPuesto({
+        estado: 'Con novedad',
+        novedades: [
+          {
+            codigo_barras: codigo,
+            tipo_novedad: initialTipoNovedad,
+            descripcion: initialDescripcion.trim(),
+          },
+        ],
+      });
+      return;
+    }
+
+    void confirmarPuesto({ estado: 'Operativo' });
+  };
+
+  const abrirReporteFinal = () => {
+    if (!registroActivo) return;
+
+    setFinalEstado('Operativo');
+    setFinalTipoNovedad('Funcional');
+    setFinalDescripcion('');
+    setFinalNovedadCodigo(registroActivo.registro_uso_activo[0]?.activo.codigo_barras ?? '');
+    setShowFinalizeModal(true);
+  };
+
+  const confirmarFinalizacion = async (reporteFinal: ReportePuesto) => {
     setFinalizando(true);
 
     try {
-      const respuesta = await finalizarPuestoUso();
+      const respuesta = await finalizarPuestoUso(reporteFinal);
       setShowFinalizeModal(false);
+      setFinalDescripcion('');
       aviso(true, respuesta.message || 'Puesto de trabajo finalizado correctamente.');
       await Promise.all([cargarClase(true), cargarHistorial(), cargarInventario()]);
     } catch (error) {
       aviso(false, getErrorMessage(error));
-      await cargarClase(true);
       setShowFinalizeModal(false);
+      await cargarClase(true);
     } finally {
       setFinalizando(false);
     }
+  };
+
+  const enviarReporteFinal = () => {
+    if (!registroActivo) return;
+
+    if (finalEstado === 'Con novedad') {
+      if (!finalNovedadCodigo) {
+        aviso(false, 'Selecciona el equipo afectado por la novedad.');
+        return;
+      }
+
+      if (!finalDescripcion.trim()) {
+        aviso(false, 'La descripción de la novedad final es obligatoria.');
+        return;
+      }
+
+      void confirmarFinalizacion({
+        estado: 'Con novedad',
+        novedades: [
+          {
+            codigo_barras: finalNovedadCodigo,
+            tipo_novedad: finalTipoNovedad,
+            descripcion: finalDescripcion.trim(),
+          },
+        ],
+      });
+      return;
+    }
+
+    void confirmarFinalizacion({ estado: 'Operativo' });
   };
 
   const abrirInventario = (tipo: TipoComponente) => {
@@ -629,7 +742,7 @@ export const StudentDashboard: React.FC = () => {
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter') {
                                     e.preventDefault();
-                                    vincularCodigo(slot.tipo, e.currentTarget.value);
+                                    void vincularCodigo(slot.tipo, e.currentTarget.value);
                                   }
                                 }}
                                 placeholder="Código de barras"
@@ -641,11 +754,16 @@ export const StudentDashboard: React.FC = () => {
                             {errorSlot && <p className="text-[10px] text-red-600 font-semibold">{errorSlot}</p>}
                             <button
                               type="button"
-                              onClick={() => vincularCodigo(slot.tipo, borradores[slot.tipo] ?? '')}
-                              className="w-full py-1.5 bg-brand-900 hover:bg-brand-800 text-white rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5"
+                              disabled={validandoSlot === slot.tipo}
+                              onClick={() => void vincularCodigo(slot.tipo, borradores[slot.tipo] ?? '')}
+                              className="w-full py-1.5 bg-brand-900 hover:bg-brand-800 text-white rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 disabled:opacity-60"
                             >
-                              <Link2 className="w-3.5 h-3.5" />
-                              Vincular código
+                              {validandoSlot === slot.tipo ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Link2 className="w-3.5 h-3.5" />
+                              )}
+                              {validandoSlot === slot.tipo ? 'Validando...' : 'Vincular código'}
                             </button>
                           </div>
                         )}
@@ -702,7 +820,7 @@ export const StudentDashboard: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setShowFinalizeModal(true)}
+                        onClick={abrirReporteFinal}
                         className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md flex items-center gap-2"
                       >
                         <CheckSquare className="w-4 h-4" />
@@ -713,7 +831,7 @@ export const StudentDashboard: React.FC = () => {
                     <button
                       type="button"
                       disabled={!puestoCompleto || registrando}
-                      onClick={() => void confirmarPuesto()}
+                      onClick={abrirReporteInicial}
                       className={`px-5 py-2.5 rounded-xl text-xs font-bold shadow-md flex items-center gap-2 ${
                         puestoCompleto && !registrando
                           ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
@@ -861,13 +979,144 @@ export const StudentDashboard: React.FC = () => {
         </div>
       )}
 
+      {showInitialModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center space-x-2 text-brand-900">
+                <ClipboardList className="w-5 h-5" />
+                <h3 className="font-bold text-slate-900 text-base">Reporte de estado inicial</h3>
+              </div>
+              <button
+                onClick={() => setShowInitialModal(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="py-4 space-y-3 text-xs text-slate-600">
+              <p>Declara cómo recibes los equipos del puesto antes de registrar el uso.</p>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setInitialEstado('Operativo')}
+                  className={`p-3 rounded-xl border text-left space-y-1 ${
+                    initialEstado === 'Operativo'
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                      : 'bg-slate-50 border-slate-200 text-slate-700'
+                  }`}
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span className="block font-bold">Todo operativo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInitialEstado('Con novedad')}
+                  className={`p-3 rounded-xl border text-left space-y-1 ${
+                    initialEstado === 'Con novedad'
+                      ? 'bg-amber-50 border-amber-300 text-amber-900'
+                      : 'bg-slate-50 border-slate-200 text-slate-700'
+                  }`}
+                >
+                  <AlertCircle className="w-4 h-4" />
+                  <span className="block font-bold">Reportar novedad</span>
+                </button>
+              </div>
+
+              {initialEstado === 'Con novedad' && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1.5">
+                      Componente afectado
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {slots.map((slot) => (
+                        <button
+                          key={slot.tipo}
+                          type="button"
+                          onClick={() => setInitialNovedadTipo(slot.tipo)}
+                          className={`px-3 py-1.5 rounded-full border text-[11px] font-semibold ${
+                            initialNovedadTipo === slot.tipo
+                              ? 'bg-brand-900 border-brand-900 text-white'
+                              : 'bg-white border-slate-300 text-slate-600'
+                          }`}
+                        >
+                          {slot.etiqueta}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1.5">
+                      Tipo de novedad
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {TIPOS_NOVEDAD.map((tipo) => (
+                        <button
+                          key={tipo}
+                          type="button"
+                          onClick={() => setInitialTipoNovedad(tipo)}
+                          className={`px-3 py-1.5 rounded-full border text-[11px] font-semibold ${
+                            initialTipoNovedad === tipo
+                              ? 'bg-brand-900 border-brand-900 text-white'
+                              : 'bg-white border-slate-300 text-slate-600'
+                          }`}
+                        >
+                          {tipo}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1.5">
+                      Descripción obligatoria
+                    </label>
+                    <textarea
+                      value={initialDescripcion}
+                      onChange={(e) => setInitialDescripcion(e.target.value)}
+                      rows={3}
+                      placeholder="Describe la novedad encontrada..."
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-brand-700"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowInitialModal(false)}
+                disabled={registrando}
+                className="px-3 py-2 text-slate-600 hover:bg-slate-100 rounded-xl font-medium text-xs"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={enviarReporteInicial}
+                disabled={registrando}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold transition-colors shadow-sm text-xs flex items-center gap-2 disabled:opacity-70"
+              >
+                {registrando ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                {registrando ? 'Registrando...' : 'Confirmar y registrar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showFinalizeModal && registroActivo && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center space-x-2 text-emerald-700">
                 <CheckSquare className="w-5 h-5" />
-                <h3 className="font-bold text-slate-900 text-base">Finalizar y Entregar Puesto</h3>
+                <h3 className="font-bold text-slate-900 text-base">Reporte final de entrega</h3>
               </div>
               <button
                 onClick={() => setShowFinalizeModal(false)}
@@ -890,9 +1139,98 @@ export const StudentDashboard: React.FC = () => {
                   </div>
                 ))}
               </div>
-              <p className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-amber-800">
-                Verifica que los equipos estén completos y en buen estado antes de confirmar la entrega.
-              </p>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFinalEstado('Operativo')}
+                  className={`p-3 rounded-xl border text-left space-y-1 ${
+                    finalEstado === 'Operativo'
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                      : 'bg-slate-50 border-slate-200 text-slate-700'
+                  }`}
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span className="block font-bold">Todo operativo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFinalEstado('Con novedad')}
+                  className={`p-3 rounded-xl border text-left space-y-1 ${
+                    finalEstado === 'Con novedad'
+                      ? 'bg-amber-50 border-amber-300 text-amber-900'
+                      : 'bg-slate-50 border-slate-200 text-slate-700'
+                  }`}
+                >
+                  <AlertCircle className="w-4 h-4" />
+                  <span className="block font-bold">Reportar novedad</span>
+                </button>
+              </div>
+
+              {finalEstado === 'Con novedad' ? (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1.5">
+                      Equipo afectado
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {registroActivo.registro_uso_activo.map((item) => (
+                        <button
+                          key={item.id_activo}
+                          type="button"
+                          onClick={() => setFinalNovedadCodigo(item.activo.codigo_barras)}
+                          className={`px-3 py-1.5 rounded-full border text-[11px] font-semibold ${
+                            finalNovedadCodigo === item.activo.codigo_barras
+                              ? 'bg-brand-900 border-brand-900 text-white'
+                              : 'bg-white border-slate-300 text-slate-600'
+                          }`}
+                        >
+                          {etiquetaTipoActivo(item.activo.tipo)}: {item.activo.codigo_barras}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1.5">
+                      Tipo de novedad
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {TIPOS_NOVEDAD.map((tipo) => (
+                        <button
+                          key={tipo}
+                          type="button"
+                          onClick={() => setFinalTipoNovedad(tipo)}
+                          className={`px-3 py-1.5 rounded-full border text-[11px] font-semibold ${
+                            finalTipoNovedad === tipo
+                              ? 'bg-brand-900 border-brand-900 text-white'
+                              : 'bg-white border-slate-300 text-slate-600'
+                          }`}
+                        >
+                          {tipo}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1.5">
+                      Descripción obligatoria
+                    </label>
+                    <textarea
+                      value={finalDescripcion}
+                      onChange={(e) => setFinalDescripcion(e.target.value)}
+                      rows={3}
+                      placeholder="Describe cómo entregas el equipo..."
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-brand-700"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <p className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-emerald-800">
+                  Los equipos se registrarán como entregados en buen estado.
+                </p>
+              )}
             </div>
 
             <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-100">
@@ -906,12 +1244,12 @@ export const StudentDashboard: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => void confirmarFinalizacion()}
+                onClick={enviarReporteFinal}
                 disabled={finalizando}
                 className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold transition-colors shadow-sm text-xs flex items-center gap-2 disabled:opacity-70"
               >
                 {finalizando ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                {finalizando ? 'Finalizando...' : 'Confirmar Entrega'}
+                {finalizando ? 'Finalizando...' : 'Confirmar entrega'}
               </button>
             </div>
           </div>
@@ -925,7 +1263,7 @@ export const StudentDashboard: React.FC = () => {
         activos={activos.filter(esActivoDisponible)}
         codigosUsados={codigosUsados}
         onScanned={(codigo) => {
-          if (scannerType) vincularCodigo(scannerType, codigo);
+          if (scannerType) void vincularCodigo(scannerType, codigo);
         }}
       />
 

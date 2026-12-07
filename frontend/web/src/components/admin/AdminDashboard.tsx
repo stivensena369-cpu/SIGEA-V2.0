@@ -25,6 +25,7 @@ import {
 } from '../../utils/format';
 import { QRBadgeModal } from '../common/QRBadgeModal';
 import { ImportacionMasivaView } from './ImportacionMasivaView';
+import { RegistroInstructoresView } from './RegistroInstructoresView';
 import {
   Shield,
   Database,
@@ -48,9 +49,17 @@ import {
   Mouse,
   Cpu,
   UploadCloud,
+  UserPlus,
 } from 'lucide-react';
 
-type TabAdmin = 'resumen' | 'historial' | 'auditoria' | 'activos' | 'ambientes' | 'importacion';
+type TabAdmin =
+  | 'resumen'
+  | 'historial'
+  | 'auditoria'
+  | 'activos'
+  | 'ambientes'
+  | 'instructores'
+  | 'importacion';
 
 interface DatosAdmin {
   activos: Activo[];
@@ -313,6 +322,7 @@ export const AdminDashboard: React.FC = () => {
     { id: 'auditoria', etiqueta: 'Auditoría', icono: <Activity className="w-4 h-4" />, total: datos.auditoria.length },
     { id: 'activos', etiqueta: 'Activos', icono: <Laptop className="w-4 h-4" />, total: datos.activos.length },
     { id: 'ambientes', etiqueta: 'Ambientes', icono: <MapPin className="w-4 h-4" />, total: datos.ambientes.length },
+    { id: 'instructores', etiqueta: 'Instructores', icono: <UserPlus className="w-4 h-4" /> },
     { id: 'importacion', etiqueta: 'Importación Masiva', icono: <UploadCloud className="w-4 h-4" /> },
   ];
 
@@ -1026,6 +1036,8 @@ export const AdminDashboard: React.FC = () => {
           </div>
         </div>
       )}
+
+      {activeTab === 'instructores' && <RegistroInstructoresView />}
 
       {activeTab === 'importacion' && <ImportacionMasivaView />}
 

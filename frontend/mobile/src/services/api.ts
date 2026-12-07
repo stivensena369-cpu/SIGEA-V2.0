@@ -3,10 +3,13 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
 import type {
+  Activo,
   ApiEnvelope,
   ClaseActiva,
   LoginData,
   RegistroUso,
+  ReportePuesto,
+  TipoComponente,
   Usuario,
 } from '@/types';
 
@@ -197,20 +200,40 @@ export function getClaseActivaMobile(): Promise<ApiEnvelope<ClaseActiva>> {
   return apiFetch<ClaseActiva>('/clases_formacion/activa');
 }
 
+/** GET /api/activos/validar/:codigo */
+export function validarCodigoActivoMobile(
+  codigo: string,
+  tipo?: TipoComponente,
+): Promise<ApiEnvelope<Activo>> {
+  const query = tipo ? `?tipo=${encodeURIComponent(tipo)}` : '';
+  return apiFetch<Activo>(
+    `/activos/validar/${encodeURIComponent(codigo)}${query}`,
+  );
+}
+
 /** POST /api/registros-uso */
 export function registrarPuestoMobile(
   codigosBarras: string[],
+  reporteInicial?: ReportePuesto,
 ): Promise<ApiEnvelope<RegistroUso>> {
   return apiFetch<RegistroUso>('/registros-uso', {
     method: 'POST',
-    body: JSON.stringify({ codigos_barras: codigosBarras }),
+    body: JSON.stringify({
+      codigos_barras: codigosBarras,
+      ...(reporteInicial ? { reporte_inicial: reporteInicial } : {}),
+    }),
   });
 }
 
 /** PATCH /api/registros-uso/finalizar */
-export function finalizarPuestoMobile(): Promise<ApiEnvelope<RegistroUso>> {
+export function finalizarPuestoMobile(
+  reporteFinal?: ReportePuesto,
+): Promise<ApiEnvelope<RegistroUso>> {
   return apiFetch<RegistroUso>('/registros-uso/finalizar', {
     method: 'PATCH',
+    body: JSON.stringify(
+      reporteFinal ? { reporte_final: reporteFinal } : {},
+    ),
   });
 }
 

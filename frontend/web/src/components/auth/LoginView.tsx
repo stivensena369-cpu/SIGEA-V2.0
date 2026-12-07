@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useSigea } from '../../context/SigeaContext';
 import { getErrorMessage, formatearFechaCorta } from '../../utils/format';
 import { LegalModal, type TipoDocumentoLegal } from '../common/LegalModal';
-import { Check, ArrowRight, CheckCircle2, AlertCircle, Loader2, ShieldCheck } from 'lucide-react';
+import { Check, ArrowRight, AlertCircle, Loader2, ShieldCheck } from 'lucide-react';
 
 interface ErroresFormulario {
   documento?: string;
@@ -225,15 +225,11 @@ export const LoginView: React.FC = () => {
         <div className="mt-5 bg-white/70 border border-slate-200 rounded-xl p-4 text-[11px] text-slate-500 space-y-2">
           <p className="flex items-center gap-1.5 font-bold text-slate-700">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-            Acceso conectado a la API y a PostgreSQL
+            Acceso institucional habilitado
           </p>
           <p>
-            Usuarios de prueba: <strong>1000000001</strong> (administrador),{' '}
-            <strong>1000000002</strong> (instructor) y <strong>1000000003</strong> (aprendiz).
-          </p>
-          <p className="flex items-center gap-1">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Contraseña de prueba: <strong>123456</strong></span>
+            Perfiles habilitados en móvil: Aprendiz e Instructor. El perfil Administrador debe
+            ingresar desde el Panel Web de SIGEA.
           </p>
         </div>
 

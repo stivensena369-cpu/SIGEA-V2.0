@@ -4,7 +4,7 @@ import type { ComponentProps } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -30,6 +30,7 @@ import {
   getClaseActivaMobile,
   getHistorialMobile,
   registrarPuestoMobile,
+  validarCodigoActivoMobile,
 } from '@/services/api';
 import {
   normalizarTipoComponente,
@@ -38,6 +39,7 @@ import {
   type ClaseActiva,
   type ComponentePuesto,
   type RegistroUso,
+  type ReportePuesto,
   type TipoComponente,
 } from '@/types';
 import { formatearFechaHora, getErrorMessage } from '@/utils/format';
@@ -58,6 +60,8 @@ const SLOT_TORRE: ComponentePuesto = {
   etiqueta: 'Torre CPU',
   descripcion: 'Unidad central del computador',
 };
+
+const TIPOS_NOVEDAD = ['Funcional', 'Físico', 'Eléctrico', 'Otro'];
 
 function iconoComponente(tipo: TipoComponente): MciName {
   if (tipo === 'teclado') return 'keyboard-outline';
@@ -85,11 +89,31 @@ export function AprendizDashboard() {
     Partial<Record<TipoComponente, string | undefined>>
   >({});
   const [escaneando, setEscaneando] = useState<TipoComponente | null>(null);
+  const [validandoSlot, setValidandoSlot] = useState<TipoComponente | null>(null);
 
   const [registrando, setRegistrando] = useState(false);
   const [finalizando, setFinalizando] = useState(false);
   const [refrescando, setRefrescando] = useState(false);
   const [banner, setBanner] = useState<Banner>(null);
+
+  // Reporte de estado inicial antes de confirmar el puesto.
+  const [showInitialModal, setShowInitialModal] = useState(false);
+  const [initialEstado, setInitialEstado] = useState<'Operativo' | 'Con novedad'>(
+    'Operativo',
+  );
+  const [initialNovedadTipo, setInitialNovedadTipo] =
+    useState<TipoComponente>('monitor');
+  const [initialTipoNovedad, setInitialTipoNovedad] = useState('Funcional');
+  const [initialDescripcion, setInitialDescripcion] = useState('');
+
+  // Reporte final de entrega antes de cerrar el registro.
+  const [showFinalModal, setShowFinalModal] = useState(false);
+  const [finalEstado, setFinalEstado] = useState<'Operativo' | 'Con novedad'>(
+    'Operativo',
+  );
+  const [finalNovedadCodigo, setFinalNovedadCodigo] = useState('');
+  const [finalTipoNovedad, setFinalTipoNovedad] = useState('Funcional');
+  const [finalDescripcion, setFinalDescripcion] = useState('');
 
   const avisar = useCallback((tone: FeedbackTone, message: string) => {
     setBanner({ tone, message });
@@ -205,7 +229,7 @@ export function AprendizDashboard() {
       ? 'warning'
       : 'danger';
 
-  const vincularCodigo = (tipo: TipoComponente, codigo: string) => {
+  const vincularCodigo = async (tipo: TipoComponente, codigo: string) => {
     const limpio = codigo.trim();
     const etiqueta = slots.find((slot) => slot.tipo === tipo)?.etiqueta ?? 'componente';
 
@@ -231,10 +255,21 @@ export function AprendizDashboard() {
       return;
     }
 
-    setCodigos((prev) => ({ ...prev, [tipo]: limpio }));
-    setBorradores((prev) => ({ ...prev, [tipo]: '' }));
-    setErroresSlot((prev) => ({ ...prev, [tipo]: undefined }));
-    avisar('success', `Código ${limpio} vinculado a ${etiqueta}.`);
+    setValidandoSlot(tipo);
+
+    try {
+      // Validación inmediata contra PostgreSQL antes de marcar el componente.
+      await validarCodigoActivoMobile(limpio, tipo);
+
+      setCodigos((prev) => ({ ...prev, [tipo]: limpio }));
+      setBorradores((prev) => ({ ...prev, [tipo]: '' }));
+      setErroresSlot((prev) => ({ ...prev, [tipo]: undefined }));
+      avisar('success', `Código ${limpio} vinculado a ${etiqueta}.`);
+    } catch (error) {
+      setErroresSlot((prev) => ({ ...prev, [tipo]: getErrorMessage(error) }));
+    } finally {
+      setValidandoSlot(null);
+    }
   };
 
   const quitarCodigo = (tipo: TipoComponente) => {
@@ -245,7 +280,7 @@ export function AprendizDashboard() {
     });
   };
 
-  const confirmarPuesto = async () => {
+  const confirmarPuesto = async (reporteInicial: ReportePuesto) => {
     if (!puestoCompleto) {
       avisar('error', 'Debes vincular todos los componentes obligatorios antes de confirmar.');
       return;
@@ -263,14 +298,17 @@ export function AprendizDashboard() {
     setRegistrando(true);
 
     try {
-      const respuesta = await registrarPuestoMobile(codigosEnviar);
+      const respuesta = await registrarPuestoMobile(codigosEnviar, reporteInicial);
       setCodigos({});
       setBorradores({});
       setErroresSlot({});
+      setShowInitialModal(false);
+      setInitialDescripcion('');
       avisar('success', respuesta.message || 'Puesto de trabajo registrado exitosamente.');
       await Promise.all([cargarClase(true), cargarHistorial()]);
     } catch (error) {
       avisar('error', getErrorMessage(error));
+      setShowInitialModal(false);
 
       if (error instanceof ApiError && error.status === 409) {
         await cargarClase(true);
@@ -280,36 +318,102 @@ export function AprendizDashboard() {
     }
   };
 
-  const ejecutarFinalizacion = async () => {
+  const abrirReporteInicial = () => {
+    setInitialEstado('Operativo');
+    setInitialNovedadTipo(slots[0]?.tipo ?? 'monitor');
+    setInitialTipoNovedad('Funcional');
+    setInitialDescripcion('');
+    setShowInitialModal(true);
+  };
+
+  const enviarReporteInicial = () => {
+    if (initialEstado === 'Con novedad') {
+      const codigo = codigos[initialNovedadTipo];
+
+      if (!codigo) {
+        avisar('error', 'Selecciona el componente afectado por la novedad.');
+        return;
+      }
+
+      if (!initialDescripcion.trim()) {
+        avisar('error', 'La descripción de la novedad inicial es obligatoria.');
+        return;
+      }
+
+      void confirmarPuesto({
+        estado: 'Con novedad',
+        novedades: [
+          {
+            codigo_barras: codigo,
+            tipo_novedad: initialTipoNovedad,
+            descripcion: initialDescripcion.trim(),
+          },
+        ],
+      });
+      return;
+    }
+
+    void confirmarPuesto({ estado: 'Operativo' });
+  };
+
+  const ejecutarFinalizacion = async (reporteFinal: ReportePuesto) => {
     setFinalizando(true);
 
     try {
-      const respuesta = await finalizarPuestoMobile();
+      const respuesta = await finalizarPuestoMobile(reporteFinal);
+      setShowFinalModal(false);
+      setFinalDescripcion('');
       avisar('success', respuesta.message || 'Puesto de trabajo finalizado correctamente.');
       await Promise.all([cargarClase(true), cargarHistorial()]);
     } catch (error) {
       avisar('error', getErrorMessage(error));
+      setShowFinalModal(false);
       await cargarClase(true);
     } finally {
       setFinalizando(false);
     }
   };
 
-  const confirmarFinalizacion = () => {
+  const abrirReporteFinal = () => {
     if (!registroActivo) return;
 
-    Alert.alert(
-      'Finalizar y entregar puesto',
-      `Se cerrará el registro #${registroActivo.id_registro} y los ${registroActivo.registro_uso_activo.length} equipos volverán a estar disponibles.`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Sí, entregar',
-          style: 'destructive',
-          onPress: () => void ejecutarFinalizacion(),
-        },
-      ],
+    setFinalEstado('Operativo');
+    setFinalTipoNovedad('Funcional');
+    setFinalDescripcion('');
+    setFinalNovedadCodigo(
+      registroActivo.registro_uso_activo[0]?.activo.codigo_barras ?? '',
     );
+    setShowFinalModal(true);
+  };
+
+  const enviarReporteFinal = () => {
+    if (!registroActivo) return;
+
+    if (finalEstado === 'Con novedad') {
+      if (!finalNovedadCodigo) {
+        avisar('error', 'Selecciona el equipo afectado por la novedad.');
+        return;
+      }
+
+      if (!finalDescripcion.trim()) {
+        avisar('error', 'La descripción de la novedad final es obligatoria.');
+        return;
+      }
+
+      void ejecutarFinalizacion({
+        estado: 'Con novedad',
+        novedades: [
+          {
+            codigo_barras: finalNovedadCodigo,
+            tipo_novedad: finalTipoNovedad,
+            descripcion: finalDescripcion.trim(),
+          },
+        ],
+      });
+      return;
+    }
+
+    void ejecutarFinalizacion({ estado: 'Operativo' });
   };
 
   return (
@@ -773,7 +877,7 @@ export function AprendizDashboard() {
                                     }
                                   }}
                                   onSubmitEditing={() =>
-                                    vincularCodigo(
+                                    void vincularCodigo(
                                       slot.tipo,
                                       borradores[slot.tipo] ?? '',
                                     )
@@ -804,8 +908,9 @@ export function AprendizDashboard() {
 
                               <Pressable
                                 accessibilityRole="button"
+                                disabled={validandoSlot === slot.tipo}
                                 onPress={() =>
-                                  vincularCodigo(
+                                  void vincularCodigo(
                                     slot.tipo,
                                     borradores[slot.tipo] ?? '',
                                   )
@@ -813,15 +918,22 @@ export function AprendizDashboard() {
                                 style={({ pressed }) => [
                                   styles.linkButton,
                                   { backgroundColor: theme.brand },
-                                  pressed && styles.pressed,
+                                  (pressed || validandoSlot === slot.tipo) &&
+                                    styles.pressed,
                                 ]}>
-                                <Ionicons
-                                  name="link-outline"
-                                  size={15}
-                                  color="#FFFFFF"
-                                />
+                                {validandoSlot === slot.tipo ? (
+                                  <ActivityIndicator color="#FFFFFF" size="small" />
+                                ) : (
+                                  <Ionicons
+                                    name="link-outline"
+                                    size={15}
+                                    color="#FFFFFF"
+                                  />
+                                )}
                                 <Text style={styles.linkButtonText}>
-                                  Vincular código
+                                  {validandoSlot === slot.tipo
+                                    ? 'Validando...'
+                                    : 'Vincular código'}
                                 </Text>
                               </Pressable>
 
@@ -918,7 +1030,7 @@ export function AprendizDashboard() {
                         <Pressable
                           accessibilityRole="button"
                           disabled={finalizando}
-                          onPress={confirmarFinalizacion}
+                          onPress={abrirReporteFinal}
                           style={[
                             styles.primaryButton,
                             { backgroundColor: '#059669' },
@@ -944,7 +1056,7 @@ export function AprendizDashboard() {
                       <Pressable
                         accessibilityRole="button"
                         disabled={!puestoCompleto || registrando}
-                        onPress={() => void confirmarPuesto()}
+                        onPress={abrirReporteInicial}
                         style={[
                           styles.primaryButton,
                           {
@@ -1043,6 +1155,454 @@ export function AprendizDashboard() {
         </View>
       </ScrollView>
 
+      <Modal
+        visible={showInitialModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowInitialModal(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { backgroundColor: theme.backgroundElement }]}>
+            <View style={styles.modalHeader}>
+              <View style={styles.modalTitleRow}>
+                <Ionicons name="clipboard-outline" size={20} color={theme.brand} />
+                <Text style={[styles.modalTitle, { color: theme.text }]}>
+                  Reporte de estado inicial
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setShowInitialModal(false)}
+                hitSlop={8}>
+                <Ionicons name="close" size={20} color={theme.textMuted} />
+              </Pressable>
+            </View>
+
+            <Text style={[styles.modalHint, { color: theme.textSecondary }]}>
+              Declara cómo recibes los equipos del puesto antes de registrar el uso.
+            </Text>
+
+            <View style={styles.optionRow}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setInitialEstado('Operativo')}
+                style={[
+                  styles.optionButton,
+                  {
+                    backgroundColor:
+                      initialEstado === 'Operativo' ? '#ECFDF5' : theme.input,
+                    borderColor:
+                      initialEstado === 'Operativo' ? theme.successBorder : theme.border,
+                  },
+                ]}>
+                <Ionicons
+                  name="checkmark-circle-outline"
+                  size={18}
+                  color={initialEstado === 'Operativo' ? theme.successDark : theme.textMuted}
+                />
+                <Text
+                  style={[
+                    styles.optionText,
+                    {
+                      color:
+                        initialEstado === 'Operativo' ? theme.successDark : theme.text,
+                    },
+                  ]}>
+                  Todo operativo
+                </Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setInitialEstado('Con novedad')}
+                style={[
+                  styles.optionButton,
+                  {
+                    backgroundColor:
+                      initialEstado === 'Con novedad' ? theme.warningSoft : theme.input,
+                    borderColor:
+                      initialEstado === 'Con novedad'
+                        ? theme.warningBorder
+                        : theme.border,
+                  },
+                ]}>
+                <Ionicons
+                  name="alert-circle-outline"
+                  size={18}
+                  color={initialEstado === 'Con novedad' ? theme.warning : theme.textMuted}
+                />
+                <Text
+                  style={[
+                    styles.optionText,
+                    {
+                      color:
+                        initialEstado === 'Con novedad' ? theme.warning : theme.text,
+                    },
+                  ]}>
+                  Reportar novedad
+                </Text>
+              </Pressable>
+            </View>
+
+            {initialEstado === 'Con novedad' ? (
+              <View style={styles.modalSection}>
+                <Text style={[styles.modalLabel, { color: theme.textSecondary }]}>
+                  Componente afectado
+                </Text>
+                <View style={styles.chipRow}>
+                  {slots.map((slot) => (
+                    <Pressable
+                      key={slot.tipo}
+                      accessibilityRole="button"
+                      onPress={() => setInitialNovedadTipo(slot.tipo)}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor:
+                            initialNovedadTipo === slot.tipo
+                              ? theme.brand
+                              : theme.input,
+                          borderColor:
+                            initialNovedadTipo === slot.tipo
+                              ? theme.brand
+                              : theme.border,
+                        },
+                      ]}>
+                      <Text
+                        style={[
+                          styles.chipText,
+                          {
+                            color:
+                              initialNovedadTipo === slot.tipo
+                                ? theme.brandText
+                                : theme.textSecondary,
+                          },
+                        ]}>
+                        {slot.etiqueta}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <Text style={[styles.modalLabel, { color: theme.textSecondary }]}>
+                  Tipo de novedad
+                </Text>
+                <View style={styles.chipRow}>
+                  {TIPOS_NOVEDAD.map((tipo) => (
+                    <Pressable
+                      key={tipo}
+                      accessibilityRole="button"
+                      onPress={() => setInitialTipoNovedad(tipo)}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor:
+                            initialTipoNovedad === tipo ? theme.brand : theme.input,
+                          borderColor:
+                            initialTipoNovedad === tipo ? theme.brand : theme.border,
+                        },
+                      ]}>
+                      <Text
+                        style={[
+                          styles.chipText,
+                          {
+                            color:
+                              initialTipoNovedad === tipo
+                                ? theme.brandText
+                                : theme.textSecondary,
+                          },
+                        ]}>
+                        {tipo}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <Text style={[styles.modalLabel, { color: theme.textSecondary }]}>
+                  Descripción obligatoria
+                </Text>
+                <TextInput
+                  value={initialDescripcion}
+                  onChangeText={setInitialDescripcion}
+                  placeholder="Describe la novedad encontrada..."
+                  placeholderTextColor={theme.placeholder}
+                  multiline
+                  numberOfLines={3}
+                  style={[
+                    styles.modalTextarea,
+                    {
+                      backgroundColor: theme.input,
+                      borderColor: theme.inputBorder,
+                      color: theme.text,
+                    },
+                  ]}
+                />
+              </View>
+            ) : null}
+
+            <View style={styles.modalActions}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={registrando}
+                onPress={() => setShowInitialModal(false)}
+                style={[styles.modalCancel, { borderColor: theme.borderStrong }]}>
+                <Text style={[styles.modalCancelText, { color: theme.slate700 }]}>
+                  Cancelar
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={registrando}
+                onPress={enviarReporteInicial}
+                style={[
+                  styles.modalConfirm,
+                  { backgroundColor: '#059669' },
+                  registrando && styles.disabled,
+                ]}>
+                {registrando ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Ionicons name="checkmark-circle-outline" size={16} color="#FFFFFF" />
+                )}
+                <Text style={styles.modalConfirmText}>
+                  {registrando ? 'Registrando...' : 'Confirmar y registrar'}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={showFinalModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowFinalModal(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { backgroundColor: theme.backgroundElement }]}>
+            <View style={styles.modalHeader}>
+              <View style={styles.modalTitleRow}>
+                <Ionicons name="checkmark-done" size={20} color={theme.successDark} />
+                <Text style={[styles.modalTitle, { color: theme.text }]}>
+                  Reporte final de entrega
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setShowFinalModal(false)}
+                hitSlop={8}>
+                <Ionicons name="close" size={20} color={theme.textMuted} />
+              </Pressable>
+            </View>
+
+            <Text style={[styles.modalHint, { color: theme.textSecondary }]}>
+              Registro #{registroActivo?.id_registro}. Declara cómo entregas los equipos
+              antes de cerrar el puesto.
+            </Text>
+
+            <View style={styles.optionRow}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setFinalEstado('Operativo')}
+                style={[
+                  styles.optionButton,
+                  {
+                    backgroundColor:
+                      finalEstado === 'Operativo' ? '#ECFDF5' : theme.input,
+                    borderColor:
+                      finalEstado === 'Operativo' ? theme.successBorder : theme.border,
+                  },
+                ]}>
+                <Ionicons
+                  name="checkmark-circle-outline"
+                  size={18}
+                  color={finalEstado === 'Operativo' ? theme.successDark : theme.textMuted}
+                />
+                <Text
+                  style={[
+                    styles.optionText,
+                    {
+                      color:
+                        finalEstado === 'Operativo' ? theme.successDark : theme.text,
+                    },
+                  ]}>
+                  Todo operativo
+                </Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setFinalEstado('Con novedad')}
+                style={[
+                  styles.optionButton,
+                  {
+                    backgroundColor:
+                      finalEstado === 'Con novedad' ? theme.warningSoft : theme.input,
+                    borderColor:
+                      finalEstado === 'Con novedad'
+                        ? theme.warningBorder
+                        : theme.border,
+                  },
+                ]}>
+                <Ionicons
+                  name="alert-circle-outline"
+                  size={18}
+                  color={finalEstado === 'Con novedad' ? theme.warning : theme.textMuted}
+                />
+                <Text
+                  style={[
+                    styles.optionText,
+                    {
+                      color:
+                        finalEstado === 'Con novedad' ? theme.warning : theme.text,
+                    },
+                  ]}>
+                  Reportar novedad
+                </Text>
+              </Pressable>
+            </View>
+
+            {finalEstado === 'Con novedad' ? (
+              <View style={styles.modalSection}>
+                <Text style={[styles.modalLabel, { color: theme.textSecondary }]}>
+                  Equipo afectado
+                </Text>
+                <View style={styles.chipRow}>
+                  {(registroActivo?.registro_uso_activo ?? []).map((item) => (
+                    <Pressable
+                      key={item.id_activo}
+                      accessibilityRole="button"
+                      onPress={() => setFinalNovedadCodigo(item.activo.codigo_barras)}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor:
+                            finalNovedadCodigo === item.activo.codigo_barras
+                              ? theme.brand
+                              : theme.input,
+                          borderColor:
+                            finalNovedadCodigo === item.activo.codigo_barras
+                              ? theme.brand
+                              : theme.border,
+                        },
+                      ]}>
+                      <Text
+                        style={[
+                          styles.chipText,
+                          {
+                            color:
+                              finalNovedadCodigo === item.activo.codigo_barras
+                                ? theme.brandText
+                                : theme.textSecondary,
+                          },
+                        ]}>
+                        {item.activo.tipo}: {item.activo.codigo_barras}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <Text style={[styles.modalLabel, { color: theme.textSecondary }]}>
+                  Tipo de novedad
+                </Text>
+                <View style={styles.chipRow}>
+                  {TIPOS_NOVEDAD.map((tipo) => (
+                    <Pressable
+                      key={tipo}
+                      accessibilityRole="button"
+                      onPress={() => setFinalTipoNovedad(tipo)}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor:
+                            finalTipoNovedad === tipo ? theme.brand : theme.input,
+                          borderColor:
+                            finalTipoNovedad === tipo ? theme.brand : theme.border,
+                        },
+                      ]}>
+                      <Text
+                        style={[
+                          styles.chipText,
+                          {
+                            color:
+                              finalTipoNovedad === tipo
+                                ? theme.brandText
+                                : theme.textSecondary,
+                          },
+                        ]}>
+                        {tipo}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <Text style={[styles.modalLabel, { color: theme.textSecondary }]}>
+                  Descripción obligatoria
+                </Text>
+                <TextInput
+                  value={finalDescripcion}
+                  onChangeText={setFinalDescripcion}
+                  placeholder="Describe cómo entregas el equipo..."
+                  placeholderTextColor={theme.placeholder}
+                  multiline
+                  numberOfLines={3}
+                  style={[
+                    styles.modalTextarea,
+                    {
+                      backgroundColor: theme.input,
+                      borderColor: theme.inputBorder,
+                      color: theme.text,
+                    },
+                  ]}
+                />
+              </View>
+            ) : (
+              <Text
+                style={[
+                  styles.modalHint,
+                  styles.modalNote,
+                  {
+                    backgroundColor: '#ECFDF5',
+                    borderColor: theme.successBorder,
+                    color: theme.successDark,
+                  },
+                ]}>
+                Los equipos se registrarán como entregados en buen estado.
+              </Text>
+            )}
+
+            <View style={styles.modalActions}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={finalizando}
+                onPress={() => setShowFinalModal(false)}
+                style={[styles.modalCancel, { borderColor: theme.borderStrong }]}>
+                <Text style={[styles.modalCancelText, { color: theme.slate700 }]}>
+                  Cancelar
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={finalizando}
+                onPress={enviarReporteFinal}
+                style={[
+                  styles.modalConfirm,
+                  { backgroundColor: '#059669' },
+                  finalizando && styles.disabled,
+                ]}>
+                {finalizando ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Ionicons name="checkmark-done" size={16} color="#FFFFFF" />
+                )}
+                <Text style={styles.modalConfirmText}>
+                  {finalizando ? 'Finalizando...' : 'Confirmar entrega'}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       <ScannerModal
         visible={escaneando !== null}
         etiqueta={
@@ -1050,7 +1610,7 @@ export function AprendizDashboard() {
         }
         onClose={() => setEscaneando(null)}
         onScan={(codigo) => {
-          if (escaneando) vincularCodigo(escaneando, codigo);
+          if (escaneando) void vincularCodigo(escaneando, codigo);
         }}
       />
     </SafeAreaView>
@@ -1461,5 +2021,133 @@ const styles = StyleSheet.create({
   historyRefreshText: {
     fontSize: 9,
     fontWeight: '800',
+  },
+  modalBackdrop: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: Spacing.three,
+    backgroundColor: 'rgba(15, 23, 42, 0.62)',
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    borderRadius: Spacing.four,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.35)',
+    padding: Spacing.three,
+    gap: Spacing.two,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  modalTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    flex: 1,
+  },
+  modalTitle: {
+    fontSize: 15,
+    fontWeight: '900',
+    flexShrink: 1,
+  },
+  modalHint: {
+    fontSize: 10,
+    lineHeight: 15,
+    fontWeight: '500',
+  },
+  modalNote: {
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: Spacing.two,
+    overflow: 'hidden',
+  },
+  optionRow: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+  },
+  optionButton: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: Spacing.two,
+    alignItems: 'center',
+    gap: 4,
+  },
+  optionText: {
+    fontSize: 10,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  modalSection: {
+    gap: 6,
+    marginTop: 2,
+  },
+  modalLabel: {
+    fontSize: 9,
+    fontWeight: '900',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  chip: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  chipText: {
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  modalTextarea: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 11,
+    fontWeight: '600',
+    minHeight: 68,
+    textAlignVertical: 'top',
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+    marginTop: Spacing.one,
+  },
+  modalCancel: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingVertical: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCancelText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  modalConfirm: {
+    flex: 1.6,
+    borderRadius: 10,
+    paddingVertical: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 6,
+  },
+  modalConfirmText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '900',
   },
 });

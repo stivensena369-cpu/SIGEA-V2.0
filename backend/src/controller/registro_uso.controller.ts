@@ -17,11 +17,16 @@ export class RegistroUsoController {
         });
       }
 
-      const { codigos_barras, observaciones } = req.body ?? {};
+      const {
+        codigos_barras,
+        observaciones,
+        reporte_inicial,
+      } = req.body ?? {};
       const data = await registroUsoService.registrarPuesto(
         req.user.id_usuario,
         codigos_barras,
         observaciones,
+        reporte_inicial,
       );
 
       return res.status(201).json({
@@ -47,7 +52,11 @@ export class RegistroUsoController {
         });
       }
 
-      const data = await registroUsoService.finalizarPuesto(req.user.id_usuario);
+      const { reporte_final } = req.body ?? {};
+      const data = await registroUsoService.finalizarPuesto(
+        req.user.id_usuario,
+        reporte_final,
+      );
 
       return res.status(200).json({
         success: true,

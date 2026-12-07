@@ -6,6 +6,8 @@ import type {
   LoginData,
   RegistroAuditoria,
   RegistroUso,
+  ReportePuesto,
+  TipoComponente,
   Usuario,
 } from '../types';
 
@@ -161,20 +163,38 @@ export function getClaseActiva(): Promise<ApiEnvelope<ClaseActiva>> {
   return apiFetch<ClaseActiva>('/clases_formacion/activa');
 }
 
+/** GET /api/activos/validar/:codigo */
+export function validarCodigoActivo(
+  codigo: string,
+  tipo?: TipoComponente,
+): Promise<ApiEnvelope<Activo>> {
+  const query = tipo ? `?tipo=${encodeURIComponent(tipo)}` : '';
+  return apiFetch<Activo>(
+    `/activos/validar/${encodeURIComponent(codigo)}${query}`,
+  );
+}
+
 /** POST /api/registros-uso */
 export function registrarPuestoUso(
   codigos_barras: string[],
+  reporte_inicial?: ReportePuesto,
 ): Promise<ApiEnvelope<RegistroUso>> {
   return apiFetch<RegistroUso>('/registros-uso', {
     method: 'POST',
-    body: JSON.stringify({ codigos_barras }),
+    body: JSON.stringify({
+      codigos_barras,
+      ...(reporte_inicial ? { reporte_inicial } : {}),
+    }),
   });
 }
 
 /** PATCH /api/registros-uso/finalizar */
-export function finalizarPuestoUso(): Promise<ApiEnvelope<RegistroUso>> {
+export function finalizarPuestoUso(
+  reporte_final?: ReportePuesto,
+): Promise<ApiEnvelope<RegistroUso>> {
   return apiFetch<RegistroUso>('/registros-uso/finalizar', {
     method: 'PATCH',
+    body: JSON.stringify(reporte_final ? { reporte_final } : {}),
   });
 }
 
