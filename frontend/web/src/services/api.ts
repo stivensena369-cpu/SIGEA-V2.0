@@ -14,6 +14,15 @@ import type {
 
 const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:4000/api').replace(/\/+$/, '');
 
+function construirUrlApi(path: string): string {
+  const ruta = `/${path.replace(/^\/+/, '')}`;
+  const rutaSinApiDuplicado = API_URL.endsWith('/api') && /^\/api(?:\/|$)/i.test(ruta)
+    ? ruta.slice(4)
+    : ruta;
+
+  return `${API_URL}${rutaSinApiDuplicado}`;
+}
+
 export const TOKEN_KEY = 'sigea_access_token';
 export const USUARIO_KEY = 'sigea_usuario';
 
@@ -103,7 +112,7 @@ export async function apiFetch<T>(
   let response: Response;
 
   try {
-    response = await fetch(`${API_URL}${path}`, { ...init, headers });
+    response = await fetch(construirUrlApi(path), { ...init, headers });
   } catch {
     // RI-04 / RNF-30: mensaje amigable y estable ante una caída del backend.
     throw new ApiError(MENSAJE_ERROR_RED, 0);
