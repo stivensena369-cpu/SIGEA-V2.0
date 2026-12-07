@@ -10,6 +10,13 @@ import type {
   Usuario,
 } from '@/types';
 
+/** Consentimiento legal enviado al iniciar sesión. */
+export interface ConsentimientoLegal {
+  aceptoTerminos?: boolean;
+  aceptoPrivacidad?: boolean;
+  origen?: string | null;
+}
+
 export const TOKEN_KEY = 'sigea_access_token';
 export const USUARIO_KEY = 'sigea_usuario';
 
@@ -138,7 +145,7 @@ export async function apiFetch<T>(
   try {
     response = await fetch(`${API_URL}${path}`, { ...init, headers });
   } catch {
-    // RI-04: mensaje estable ante una caída del backend o de la red Wi-Fi.
+    // RI-04 / RNF-30: mensaje amigable y estable ante una caída del backend o de la red Wi-Fi.
     throw new ApiError(MENSAJE_ERROR_RED, 0);
   }
 
@@ -170,10 +177,17 @@ export async function apiFetch<T>(
 export function loginMobile(
   documento: string,
   password: string,
+  consentimiento?: ConsentimientoLegal,
 ): Promise<ApiEnvelope<LoginData>> {
   return apiFetch<LoginData>('/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ documento, password }),
+    body: JSON.stringify({
+      documento,
+      password,
+      ...(consentimiento?.aceptoTerminos ? { aceptoTerminos: true } : {}),
+      ...(consentimiento?.aceptoPrivacidad ? { aceptoPrivacidad: true } : {}),
+      ...(consentimiento?.origen ? { origen: consentimiento.origen } : {}),
+    }),
     autenticada: false,
   });
 }

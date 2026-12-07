@@ -14,12 +14,17 @@ import {
   loginRequest,
   MENSAJE_ERROR_RED,
   obtenerToken,
+  type ConsentimientoPayload,
 } from '../services/api';
 
 interface SigeaContextType {
   currentUser: Usuario | null;
   isAuthenticated: boolean;
-  login: (documento: string, password: string) => Promise<Usuario>;
+  login: (
+    documento: string,
+    password: string,
+    consentimiento?: ConsentimientoPayload,
+  ) => Promise<Usuario>;
   logout: () => void;
 }
 
@@ -48,9 +53,14 @@ export const SigeaProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => window.removeEventListener('sigea:sesion-expirada', cerrarSesionExpirada);
   }, []);
 
-  const login = useCallback(async (documento: string, password: string): Promise<Usuario> => {
-    const respuesta = await loginRequest(documento.trim(), password);
-    const sesion = respuesta.data;
+  const login = useCallback(
+    async (
+      documento: string,
+      password: string,
+      consentimiento?: ConsentimientoPayload,
+    ): Promise<Usuario> => {
+      const respuesta = await loginRequest(documento.trim(), password, consentimiento);
+      const sesion = respuesta.data;
 
     if (!sesion?.accessToken || !sesion?.usuario) {
       throw new Error('El servidor no devolvió una sesión válida.');

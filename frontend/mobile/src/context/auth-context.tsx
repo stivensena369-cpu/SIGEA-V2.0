@@ -8,6 +8,7 @@ import React, {
 } from 'react';
 
 import {
+  ConsentimientoLegal,
   guardarSesion,
   leerSesion,
   limpiarSesion,
@@ -20,7 +21,11 @@ interface AuthContextValue {
   accessToken: string | null;
   usuario: Usuario | null;
   cargando: boolean;
-  login: (documento: string, password: string) => Promise<Usuario>;
+  login: (
+    documento: string,
+    password: string,
+    consentimiento?: ConsentimientoLegal,
+  ) => Promise<Usuario>;
   logout: () => Promise<void>;
 }
 
@@ -82,8 +87,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = useCallback(
-    async (documento: string, password: string): Promise<Usuario> => {
-      const respuesta = await loginMobile(documento.trim(), password);
+    async (
+      documento: string,
+      password: string,
+      consentimiento?: ConsentimientoLegal,
+    ): Promise<Usuario> => {
+      const respuesta = await loginMobile(documento.trim(), password, consentimiento);
       const sesion = respuesta.data;
 
       if (!sesion?.accessToken || !sesion?.usuario) {

@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { SigeaProvider, useSigea } from './context/SigeaContext';
 import { Header } from './components/common/Header';
+import { LegalModal, type TipoDocumentoLegal } from './components/common/LegalModal';
 import { LoginView } from './components/auth/LoginView';
 import { StudentDashboard } from './components/student/StudentDashboard';
 import { InstructorDashboard } from './components/instructor/InstructorDashboard';
@@ -10,6 +11,7 @@ import { Database, LogOut, ShieldAlert } from 'lucide-react';
 
 const AppContent: React.FC = () => {
   const { currentUser, logout } = useSigea();
+  const [tipoLegal, setTipoLegal] = useState<TipoDocumentoLegal | null>(null);
 
   if (!currentUser) {
     return (
@@ -64,8 +66,35 @@ const AppContent: React.FC = () => {
             <Database className="w-3.5 h-3.5" />
             Información conectada en tiempo real a PostgreSQL
           </span>
+          <div className="flex items-center gap-2 text-[11px]">
+            <button
+              type="button"
+              onClick={() => setTipoLegal('terminos')}
+              className="font-bold text-[#13223B] underline hover:text-[#0D9488] transition-colors cursor-pointer"
+            >
+              Términos
+            </button>
+            <span className="text-slate-300">·</span>
+            <button
+              type="button"
+              onClick={() => setTipoLegal('privacidad')}
+              className="font-bold text-[#13223B] underline hover:text-[#0D9488] transition-colors cursor-pointer"
+            >
+              Privacidad
+            </button>
+            <span className="text-slate-300">·</span>
+            <button
+              type="button"
+              onClick={() => setTipoLegal('cookies')}
+              className="font-bold text-[#13223B] underline hover:text-[#0D9488] transition-colors cursor-pointer"
+            >
+              Cookies
+            </button>
+          </div>
         </div>
       </footer>
+
+      <LegalModal tipo={tipoLegal} onClose={() => setTipoLegal(null)} />
     </div>
   );
 };

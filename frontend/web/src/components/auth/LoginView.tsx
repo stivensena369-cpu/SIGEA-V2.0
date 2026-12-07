@@ -1,13 +1,8 @@
 import React, { useState } from 'react';
 import { useSigea } from '../../context/SigeaContext';
-import { getErrorMessage } from '../../utils/format';
-import {
-  ArrowRight,
-  CheckCircle2,
-  AlertCircle,
-  Loader2,
-  ShieldCheck,
-} from 'lucide-react';
+import { getErrorMessage, formatearFechaCorta } from '../../utils/format';
+import { LegalModal, type TipoDocumentoLegal } from '../common/LegalModal';
+import { Check, ArrowRight, CheckCircle2, AlertCircle, Loader2, ShieldCheck } from 'lucide-react';
 
 interface ErroresFormulario {
   documento?: string;
@@ -21,6 +16,11 @@ export const LoginView: React.FC = () => {
   const [errores, setErrores] = useState<ErroresFormulario>({});
   const [errorMsg, setErrorMsg] = useState('');
   const [cargando, setCargando] = useState(false);
+  const [aceptoTerminos, setAceptoTerminos] = useState(() => Boolean(localStorage.getItem('sigea_aceptacion_termines')));
+  const [aceptoPrivacidad, setAceptoPrivacidad] = useState(() => Boolean(localStorage.getItem('sigea_aceptacion_privacidad')));
+  const [fechaAceptacionTerminos, setFechaAceptacionTerminos] = useState<string | null>(() => localStorage.getItem('sigea_aceptacion_termines'));
+  const [fechaAceptacionPrivacidad, setFechaAceptacionPrivacidad] = useState<string | null>(() => localStorage.getItem('sigea_aceptacion_privacidad'));
+  const [tipoLegal, setTipoLegal] = useState<TipoDocumentoLegal | null>(null);
 
   const validar = (): boolean => {
     const nuevosErrores: ErroresFormulario = {};
@@ -43,10 +43,18 @@ export const LoginView: React.FC = () => {
 
     if (!validar()) return;
 
+    // Validación legal: se exige aceptar ambos documentos por separado.
+    if (!aceptoTerminos || !aceptoPrivacidad) {
+      setErrorMsg(
+        'Debes aceptar ambos documentos por separado para iniciar sesión: marca la casilla de Términos y Condiciones de Uso y la casilla de autorización del tratamiento de datos según la Política de Privacidad.',
+      );
+      return;
+    }
+
     setCargando(true);
 
     try {
-      await login(documento, password);
+      await login(documento, password, { aceptoTerminos: true, aceptoPrivacidad: true, origen: 'WEB' });
       // App detecta el usuario autenticado y renderiza el panel de su rol.
     } catch (error) {
       setErrorMsg(getErrorMessage(error));
@@ -132,6 +140,67 @@ export const LoginView: React.FC = () => {
               )}
             </div>
 
+            {/* Casillas de aceptación legal independientes */}
+            <div className="pt-2 border-t border-slate-100 space-y-3">
+              <div className="flex items-start gap-2">
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={aceptoTerminos}
+                  onClick={() => setAceptoTerminos((valor) => !valor)}
+                  className={`mt-0.5 w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                    aceptoTerminos ? 'bg-[#0D9488] border-[#0D9488]' : 'bg-white border-slate-300'
+                  }`}
+                >
+                  {aceptoTerminos && <Check className="w-3 h-3 text-white" />}
+                </button>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  He leído y acepto los{' '}
+                  <button
+                    type="button"
+                    onClick={() => setTipoLegal('terminos')}
+                    className="font-bold text-[#13223B] underline hover:text-[#0D9488] transition-colors cursor-pointer"
+                  >
+                    Términos y Condiciones de Uso
+                  </button>
+                </p>
+              </div>
+              {aceptoTerminos && fechaAceptacionTerminos ? (
+                <p className="text-[10px] text-slate-400 -mt-1">
+                  Aceptación registrada el {formatearFechaCorta(fechaAceptacionTerminos)}.
+                </p>
+              ) : null}
+
+              <div className="flex items-start gap-2">
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={aceptoPrivacidad}
+                  onClick={() => setAceptoPrivacidad((valor) => !valor)}
+                  className={`mt-0.5 w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                    aceptoPrivacidad ? 'bg-[#0D9488] border-[#0D9488]' : 'bg-white border-slate-300'
+                  }`}
+                >
+                  {aceptoPrivacidad && <Check className="w-3 h-3 text-white" />}
+                </button>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  Autorizo el tratamiento de mis datos personales según la{' '}
+                  <button
+                    type="button"
+                    onClick={() => setTipoLegal('privacidad')}
+                    className="font-bold text-[#13223B] underline hover:text-[#0D9488] transition-colors cursor-pointer"
+                  >
+                    Política de Privacidad
+                  </button>
+                </p>
+              </div>
+              {aceptoPrivacidad && fechaAceptacionPrivacidad ? (
+                <p className="text-[10px] text-slate-400 -mt-1">
+                  Aceptación registrada el {formatearFechaCorta(fechaAceptacionPrivacidad)}.
+                </p>
+              ) : null}
+            </div>
+
             <button
               type="submit"
               id="login-submit-btn"
@@ -167,7 +236,38 @@ export const LoginView: React.FC = () => {
             <span>Contraseña de prueba: <strong>123456</strong></span>
           </p>
         </div>
+
+        <div className="mt-4 text-center">
+          <p className="text-[10px] text-slate-400 mb-1">Documentos legales</p>
+          <div className="flex items-center justify-center gap-2 text-[11px]">
+            <button
+              type="button"
+              onClick={() => setTipoLegal('terminos')}
+              className="font-bold text-[#13223B] underline hover:text-[#0D9488] transition-colors cursor-pointer"
+            >
+              Términos
+            </button>
+            <span className="text-slate-300">·</span>
+            <button
+              type="button"
+              onClick={() => setTipoLegal('privacidad')}
+              className="font-bold text-[#13223B] underline hover:text-[#0D9488] transition-colors cursor-pointer"
+            >
+              Privacidad
+            </button>
+            <span className="text-slate-300">·</span>
+            <button
+              type="button"
+              onClick={() => setTipoLegal('cookies')}
+              className="font-bold text-[#13223B] underline hover:text-[#0D9488] transition-colors cursor-pointer"
+            >
+              Cookies
+            </button>
+          </div>
+        </div>
       </div>
+
+      <LegalModal tipo={tipoLegal} onClose={() => setTipoLegal(null)} />
     </div>
   );
 };

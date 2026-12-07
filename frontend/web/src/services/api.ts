@@ -130,11 +130,28 @@ export async function apiFetch<T>(
   return payload as ApiEnvelope<T>;
 }
 
+/** Consentimiento legal enviado al iniciar sesión. */
+export interface ConsentimientoPayload {
+  aceptoTerminos?: boolean;
+  aceptoPrivacidad?: boolean;
+  origen?: string | null;
+}
+
 /** POST /api/auth/login */
-export function loginRequest(documento: string, password: string): Promise<ApiEnvelope<LoginData>> {
+export function loginRequest(
+  documento: string,
+  password: string,
+  consentimiento?: ConsentimientoPayload,
+): Promise<ApiEnvelope<LoginData>> {
   return apiFetch<LoginData>('/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ documento, password }),
+    body: JSON.stringify({
+      documento,
+      password,
+      ...(consentimiento?.aceptoTerminos ? { aceptoTerminos: true } : {}),
+      ...(consentimiento?.aceptoPrivacidad ? { aceptoPrivacidad: true } : {}),
+      ...(consentimiento?.origen ? { origen: consentimiento.origen } : {}),
+    }),
     autenticada: false,
   });
 }

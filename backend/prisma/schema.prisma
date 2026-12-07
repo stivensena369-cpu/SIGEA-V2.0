@@ -230,6 +230,9 @@ model usuario {
   rol                                                                    String                    @db.VarChar(50)
   fecha_registro                                                         DateTime                  @default(now()) @db.Timestamp(6)
   activo                                                                 Boolean                   @default(true)
+  acepto_terminos_at                                                      DateTime?                 @db.Timestamp(6)
+  acepto_privacidad_at                                                   DateTime?                 @db.Timestamp(6)
+  consentimiento_origen                                                  String?                   @db.VarChar(30)
   clase_formacion                                                        clase_formacion[]
   novedad_activo                                                         novedad_activo[]
   registro_uso                                                           registro_uso[]

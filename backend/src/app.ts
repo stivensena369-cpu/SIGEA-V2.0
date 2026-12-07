@@ -8,6 +8,7 @@ import auditoriaRoutes from './routes/auditoria.routes'; // importacion de rutas
 import claseFormacionRoutes from './routes/clase_formacion.routes'; // Importa las rutas de clase de formación
 import authRoutes from './routes/auth.routes'; // importacion de rutas de autenticacion
 import registroUsoRoutes from './routes/registro_uso.routes'; // importacion de rutas de registros de uso
+import importacionRoutes from './routes/importacion.routes'; // Importacion masiva (Excel a JSON)
 import { errorHandler } from './middlewares/errorHandler';
 
 export const app = express();
@@ -43,6 +44,7 @@ app.use('/api/auditoria', auditoriaRoutes); // Registra el endpoint base para la
 app.use('/api/clases_formacion', claseFormacionRoutes); // Registra el endpoint base para la entidad clase_formacion
 app.use('/api/auth', authRoutes); // Registra el endpoint base de autenticacion
 app.use('/api/registros-uso', registroUsoRoutes); // Registra el endpoint base de registros de uso
+app.use('/api/importacion', importacionRoutes); // Registra el endpoint base para la importacion masiva
 
 // Health check
 app.get('/health', (_req, res) => {

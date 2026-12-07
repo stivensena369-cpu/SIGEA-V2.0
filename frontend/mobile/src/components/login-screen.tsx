@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
-import { useRef, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -17,6 +18,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { FeedbackBanner } from '@/components/feedback-banner';
+import { LegalModal, type TipoDocumentoLegal } from '@/components/legal-modal';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
 import { useTheme } from '@/hooks/use-theme';
@@ -35,6 +37,45 @@ export function LoginScreen() {
 
   const passwordRef = useRef<TextInputInstance>(null);
 
+  const [aceptoTerminos, setAceptoTerminos] = useState(false);
+  const [aceptoPrivacidad, setAceptoPrivacidad] = useState(false);
+  const [fechaAceptacionTerminos, setFechaAceptacionTerminos] = useState<string | null>(null);
+  const [fechaAceptacionPrivacidad, setFechaAceptacionPrivacidad] = useState<string | null>(null);
+  const [tipoLegal, setTipoLegal] = useState<TipoDocumentoLegal | null>(null);
+
+  useEffect(() => {
+    let montado = true;
+
+    const restaurarAceptaciones = async () => {
+      try {
+        const [terminosGuardados, privacidadGuardados] = await Promise.all([
+          AsyncStorage.getItem('sigea_aceptacion_termines'),
+          AsyncStorage.getItem('sigea_aceptacion_privacidad'),
+        ]);
+
+        if (!montado) return;
+
+        if (terminosGuardados) {
+          setAceptoTerminos(true);
+          setFechaAceptacionTerminos(terminosGuardados);
+        }
+
+        if (privacidadGuardados) {
+          setAceptoPrivacidad(true);
+          setFechaAceptacionPrivacidad(privacidadGuardados);
+        }
+      } catch {
+        // Si AsyncStorage falla, se continúa sin aceptaciones previas.
+      }
+    };
+
+    void restaurarAceptaciones();
+
+    return () => {
+      montado = false;
+    };
+  }, []);
+
   const enviar = async () => {
     if (cargando) return;
 
@@ -47,10 +88,22 @@ export function LoginScreen() {
 
     if (documentoVacio || passwordVacio) return;
 
+    // Validación legal: se exige aceptar ambos documentos por separado.
+    if (!aceptoTerminos || !aceptoPrivacidad) {
+      setError(
+        'Debes aceptar ambos documentos por separado para iniciar sesión: marca la casilla de Términos y Condiciones de Uso y la casilla de autorización del tratamiento de datos según la Política de Privacidad.',
+      );
+      return;
+    }
+
     setCargando(true);
 
     try {
-      await login(documento, password);
+      await login(documento, password, { aceptoTerminos: true, aceptoPrivacidad: true, origen: 'MOBILE' });
+      await Promise.all([
+        AsyncStorage.setItem('sigea_aceptacion_termines', new Date().toISOString()),
+        AsyncStorage.setItem('sigea_aceptacion_privacidad', new Date().toISOString()),
+      ]);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -176,6 +229,64 @@ export function LoginScreen() {
                 ) : null}
               </View>
 
+              <View style={styles.legalChecks}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Casilla de aceptación de Términos y Condiciones de Uso"
+                  accessibilityState={{ checked: aceptoTerminos }}
+                  onPress={() => setAceptoTerminos((valor) => !valor)}
+                  style={[
+                    styles.legalCheckRow,
+                    aceptoTerminos ? styles.legalCheckRowActivo : null,
+                  ]}>
+                  <View style={[styles.legalCheckBox, aceptoTerminos ? styles.legalCheckBoxActivo : null]}>
+                    {aceptoTerminos ? <Ionicons name="checkmark" size={12} color="#FFFFFF" /> : null}
+                  </View>
+                  <Text style={[styles.legalCheckText, { color: theme.textSecondary }]}>
+                    {'He leído y acepto los '}
+                    {' '}
+                    <Text
+                      onPress={() => setTipoLegal('terminos')}
+                      style={styles.legalCheckLink}>
+                      Términos y Condiciones de Uso
+                    </Text>
+                  </Text>
+                </Pressable>
+                {aceptoTerminos && fechaAceptacionTerminos ? (
+                  <Text style={[styles.legalCheckFecha, { color: theme.textMuted }]}>
+                    Aceptación registrada el {fechaAceptacionTerminos}.
+                  </Text>
+                ) : null}
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Casilla de autorización del tratamiento de datos personales"
+                  accessibilityState={{ checked: aceptoPrivacidad }}
+                  onPress={() => setAceptoPrivacidad((valor) => !valor)}
+                  style={[
+                    styles.legalCheckRow,
+                    aceptoPrivacidad ? styles.legalCheckRowActivo : null,
+                  ]}>
+                  <View style={[styles.legalCheckBox, aceptoPrivacidad ? styles.legalCheckBoxActivo : null]}>
+                    {aceptoPrivacidad ? <Ionicons name="checkmark" size={12} color="#FFFFFF" /> : null}
+                  </View>
+                  <Text style={[styles.legalCheckText, { color: theme.textSecondary }]}>
+                    {'Autorizo el tratamiento de mis datos personales según la '}
+                    {' '}
+                    <Text
+                      onPress={() => setTipoLegal('privacidad')}
+                      style={styles.legalCheckLink}>
+                      Política de Privacidad
+                    </Text>
+                  </Text>
+                </Pressable>
+                {aceptoPrivacidad && fechaAceptacionPrivacidad ? (
+                  <Text style={[styles.legalCheckFecha, { color: theme.textMuted }]}>
+                    Aceptación registrada el {fechaAceptacionPrivacidad}.
+                  </Text>
+                ) : null}
+              </View>
+
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ disabled: cargando, busy: cargando }}
@@ -224,12 +335,39 @@ export function LoginScreen() {
               </Text>
             </View>
 
+            <View style={styles.legalLinks}>
+              <Text style={[styles.legalLinksLabel, { color: theme.textMuted }]}>
+                Documentos legales
+              </Text>
+              <View style={styles.legalLinksRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setTipoLegal('terminos')}>
+                  <Text style={[styles.legalLink, { color: theme.brand }]}>Términos</Text>
+                </Pressable>
+                <Text style={[styles.legalLinksSeparator, { color: theme.borderStrong }]}>·</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setTipoLegal('privacidad')}>
+                  <Text style={[styles.legalLink, { color: theme.brand }]}>Privacidad</Text>
+                </Pressable>
+                <Text style={[styles.legalLinksSeparator, { color: theme.borderStrong }]}>·</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setTipoLegal('cookies')}>
+                  <Text style={[styles.legalLink, { color: theme.brand }]}>Cookies</Text>
+                </Pressable>
+              </View>
+            </View>
+
             <Text style={[styles.footer, { color: theme.textMuted }]}>
               SIGEA · Registro y supervisión de puestos de trabajo
             </Text>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <LegalModal key={tipoLegal ?? 'privacidad'} tipo={tipoLegal} onClose={() => setTipoLegal(null)} />
     </SafeAreaView>
   );
 }
@@ -363,5 +501,73 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '600',
     textAlign: 'center',
+  },
+  legalChecks: {
+    gap: Spacing.two,
+    marginTop: Spacing.one,
+  },
+  legalCheckRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.two,
+  },
+  legalCheckRowActivo: {},
+  legalCheckBox: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  legalCheckBoxActivo: {
+    backgroundColor: '#0D9488',
+    borderColor: '#0D9488',
+  },
+  legalCheckContent: {
+    flex: 1,
+    gap: 2,
+  },
+  legalCheckText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  legalCheckLink: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#13223B',
+    textDecorationLine: 'underline',
+  },
+  legalCheckFecha: {
+    fontSize: 10,
+    fontWeight: '600',
+    marginTop: -6,
+  },
+  legalLinks: {
+    alignItems: 'center',
+    gap: 4,
+    marginTop: Spacing.two,
+  },
+  legalLinksLabel: {
+    fontSize: 9,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
+  legalLinksRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  legalLink: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  legalLinksSeparator: {
+    fontSize: 9,
+    fontWeight: '700',
   },
 });

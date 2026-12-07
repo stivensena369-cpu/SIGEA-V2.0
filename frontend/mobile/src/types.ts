@@ -12,6 +12,10 @@ export interface Usuario {
   rol: string;
   fecha_registro: string;
   activo: boolean;
+  /** Consentimiento legal registrado en el backend al iniciar sesión. */
+  acepto_terminos_at?: string | null;
+  acepto_privacidad_at?: string | null;
+  consentimiento_origen?: string | null;
 }
 
 export interface ProgramaFormacion {

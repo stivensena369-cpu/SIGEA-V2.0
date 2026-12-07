@@ -9,11 +9,18 @@ export class AuthController {
    *
    * Éxito: HTTP 200 con { success, message, data }.
    * Error controlado: HTTP 400 (datos faltantes) o 401 (credenciales inválidas).
+   *
+   * El cuerpo puede incluir el consentimiento legal:
+   * { aceptoTerminos, aceptoPrivacidad, origen }.
    */
   async login(req: Request, res: Response) {
     try {
-      const { documento, password } = req.body ?? {};
-      const data = await authService.login(documento, password);
+      const { documento, password, aceptoTerminos, aceptoPrivacidad, origen } = req.body ?? {};
+      const data = await authService.login(documento, password, {
+        aceptoTerminos,
+        aceptoPrivacidad,
+        origen,
+      });
 
       return res.status(200).json({
         success: true,

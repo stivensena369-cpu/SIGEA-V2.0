@@ -1,0 +1,402 @@
+// backend/src/repository/importacion.repository.ts
+import { Prisma } from '@prisma/client';
+import type { ficha } from '@prisma/client';
+
+/** Tipos de importación masiva soportados por el endpoint. */
+export type TipoImportacionMasiva = 'activos' | 'aprendices' | 'programacion';
+
+/** Resultado por lote de registros procesados en una transacción. */
+export interface DetalleImportacion {
+  fila: number;
+  ok: boolean;
+  identificador?: string;
+  mensaje?: string;
+}
+
+export interface ResultadoImportacion {
+  procesados: number;
+  omitidos: number;
+  detalles: DetalleImportacion[];
+}
+
+// Devuelve el primer valor no vacío encontrando el registro por una de las claves indicadas.
+function valorCampo(registro: Record<string, any> | undefined, claves: string[]): string {
+  if (!registro) return '';
+
+  for (const clave of claves) {
+    const valor = registro[clave];
+    if (valor === null || valor === undefined) continue;
+
+    const texto = String(valor).trim();
+    if (texto !== '') return texto;
+  }
+
+  return '';
+}
+
+function normalizarTexto(valor?: string | null): string {
+  const texto = (valor ?? '').trim();
+  return texto;
+}
+
+function normalizarTipo(valor?: string | null): string {
+  const tipo = (valor ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return tipo;
+}
+
+// Extrae el tipo de activo (monitor, teclado, mouse, torre) desde la descripción cuando el campo "Tipo" no viene poblado.
+function tipoDesdeDescripcion(descripcion?: string | null): string {
+  const valor = normalizarTipo(descripcion).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (valor.includes('teclado')) return 'teclado';
+  if (valor.includes('mouse') || valor.includes('raton')) return 'mouse';
+  if (valor.includes('torre') || valor.includes('cpu')) return 'torre';
+  if (valor.includes('monitor')) return 'monitor';
+  return '';
+}
+
+export class ImportacionRepository {
+  // ==========================================
+  // CAPA DE ACCESO A DATOS (IMPORTACION MASIVA)
+  // ==========================================
+
+  /**
+   * Ejecuta la lógica de importación según el tipo dentro de una transacción.
+   *
+   * Recibe el cliente de transacción de Prisma para garantizar que todos los
+   * upserts/insertas del proceso se ejecuten de forma atómica.
+   */
+  async ejecutarImportacion(
+    tx: Prisma.TransactionClient,
+    tipo: TipoImportacionMasiva,
+    registros: Record<string, any>[],
+  ): Promise<ResultadoImportacion> {
+    switch (tipo) {
+      case 'activos':
+        return this.importarActivos(tx, registros);
+      case 'aprendices':
+        return this.importarAprendices(tx, registros);
+      case 'programacion':
+        return this.importarProgramacion(tx, registros);
+      default:
+        throw new Error('Tipo de importacion no soportado');
+    }
+  }
+
+  // ==========================================
+  // IMPORTACION DE ACTIVOS (UPSERT POR CODIGO DE BARRAS)
+  // ==========================================
+
+  private async importarActivos(
+    tx: Prisma.TransactionClient,
+    registros: Record<string, any>[],
+  ): Promise<ResultadoImportacion> {
+    const detalles: DetalleImportacion[] = [];
+    let procesados = 0;
+    let omitidos = 0;
+
+    for (let indice = 0; indice < registros.length; indice++) {
+      const registro = registros[indice];
+      const fila = indice + 1;
+
+      const codigoBarras = valorCampo(registro, ['codigo_barras', 'Placa', 'placa', 'codigo']);
+      const tipo = normalizarTipo(
+        valorCampo(registro, ['tipo', 'Tipo', 'componente', 'categoria']) ||
+          tipoDesdeDescripcion(valorCampo(registro, ['Desc.', 'desc', 'descripcion'])),
+      );
+      const marca = normalizarTexto(valorCampo(registro, ['marca', 'Marca', 'fabricante', 'Fabricante']));
+      const modelo = normalizarTexto(valorCampo(registro, ['modelo', 'Modelo', 'modelo']));
+      const serial = normalizarTexto(valorCampo(registro, ['serial', 'Serial', 'Atributos', 'atributos', 'SN', 'sn'])) || null;
+      const idAmbiente = await this.obtenerIdAmbiente(
+        tx,
+        valorCampo(registro, ['ambiente', 'codigo_ambiente', 'ambiente_codigo', 'Ambiente']),
+      );
+
+      if (!codigoBarras) {
+        omitidos += 1;
+        detalles.push({ fila, ok: false, mensaje: `Fila ${fila}: Falta el codigo de barras (Placa)` });
+        continue;
+      }
+
+      if (!tipo) {
+        omitidos += 1;
+        detalles.push({ fila, ok: false, identificador: codigoBarras, mensaje: `Fila ${fila}: Falta el tipo de activo` });
+        continue;
+      }
+
+      const data = {
+        codigo_barras: codigoBarras,
+        tipo,
+        marca: marca || null,
+        modelo: modelo || null,
+        serial,
+        estado_actual: 'disponible',
+        id_ambiente_actual: idAmbiente,
+      };
+
+      // Upsert por codigo_barras (columna unica de PostgreSQL).
+      const activoActualizado = await tx.activo.upsert({
+        where: { codigo_barras: codigoBarras },
+        create: data,
+        update: data,
+      });
+
+      procesados += 1;
+      detalles.push({ fila, ok: true, identificador: activoActualizado.codigo_barras });
+    }
+
+    return { procesados, omitidos, detalles };
+  }
+
+  // ==========================================
+  // IMPORTACION DE APRENDICES (USUARIO + USUARIO_FICHA)
+  // ==========================================
+
+  private async importarAprendices(
+    tx: Prisma.TransactionClient,
+    registros: Record<string, any>[],
+  ): Promise<ResultadoImportacion> {
+    const detalles: DetalleImportacion[] = [];
+    let procesados = 0;
+    let omitidos = 0;
+
+    for (let indice = 0; indice < registros.length; indice++) {
+      const registro = registros[indice];
+      const fila = indice + 1;
+
+      const estado = normalizarTexto(valorCampo(registro, ['estado', 'Estado', 'estado_actual', 'situacion', 'Situacion']));
+      const enFormacion = !estado || estado.toUpperCase() === 'EN FORMACION';
+
+      if (!enFormacion) {
+        omitidos += 1;
+        detalles.push({
+          fila,
+          ok: false,
+          identificador: valorCampo(registro, ['ficha', 'Ficha', 'codigo_ficha', 'Codigo Ficha']),
+          mensaje: `Fila ${fila}: Se omitio la fila por estado "${estado}"`,
+        });
+        continue;
+      }
+
+      const fichaCodigo = valorCampo(registro, ['ficha', 'Ficha', 'codigo_ficha', 'Codigo Ficha']);
+      const ficha = fichaCodigo
+        ? await this.obtenerOFicha(tx, fichaCodigo, valorCampo(registro, ['jornada', 'Jornada', 'jornada']))
+        : null;
+
+      if (!ficha) {
+        omitidos += 1;
+        detalles.push({ fila, ok: false, identificador: fichaCodigo, mensaje: `Fila ${fila}: La ficha con codigo ${fichaCodigo} no existe` });
+        continue;
+      }
+
+      const documento = valorCampo(registro, ['documento', 'Documento', 'documento_aprendiz', 'Documento Aprendiz', 'cedula', 'Cedula']);
+      const nombres = normalizarTexto(valorCampo(registro, ['nombres', 'Nombres', 'nombre', 'Nombre']));
+      const apellidos = normalizarTexto(valorCampo(registro, ['apellidos', 'Apellidos', 'apellido', 'Apellido']));
+      const email = normalizarTexto(valorCampo(registro, ['email', 'Email', 'correo', 'Correo'])).toLowerCase() || `${documento}@sigea.edu.co`;
+      const passwordHash = await Bun.password.hash('123456', { algorithm: 'bcrypt' });
+
+      // El email debe ser unico: si colisiona con otro usuario se genera uno nuevo con el documento.
+      const emailFinal = await this.obtenerEmailDisponible(tx, documento, email);
+
+      const usuarioActualizado = await tx.usuario.upsert({
+        where: { documento },
+        create: {
+          documento,
+          nombres,
+          apellidos,
+          email: emailFinal,
+          password_hash: passwordHash,
+          rol: 'aprendiz',
+          activo: true,
+        },
+        update: {
+          nombres,
+          apellidos,
+          email: emailFinal,
+          password_hash: passwordHash,
+          rol: 'aprendiz',
+          activo: true,
+        },
+      });
+
+      await tx.usuario_ficha.upsert({
+        where: { id_usuario_id_ficha: { id_usuario: usuarioActualizado.id_usuario, id_ficha: ficha.id_ficha } },
+        create: {
+          id_usuario: usuarioActualizado.id_usuario,
+          id_ficha: ficha.id_ficha,
+          codigo: fichaCodigo,
+        },
+        update: {
+          codigo: fichaCodigo,
+        },
+      });
+
+      procesados += 1;
+      detalles.push({ fila, ok: true, identificador: fichaCodigo });
+    }
+
+    return { procesados, omitidos, detalles };
+  }
+
+  // ==========================================
+  // IMPORTACION DE PROGRAMACION (CLASE DE FORMACION)
+  // ==========================================
+
+  private async importarProgramacion(
+    tx: Prisma.TransactionClient,
+    registros: Record<string, any>[],
+  ): Promise<ResultadoImportacion> {
+    const detalles: DetalleImportacion[] = [];
+    let procesados = 0;
+
+    for (let indice = 0; indice < registros.length; indice++) {
+      const registro = registros[indice];
+      const fila = indice + 1;
+
+      const fichaCodigo = valorCampo(registro, ['ficha', 'Ficha', 'codigo_ficha', 'Codigo Ficha']);
+      const instructorDocumento = valorCampo(registro, ['documento_instructor', 'instructor_documento', 'instructor', 'documentoInstructor', 'Documento Instructor']);
+      const ambienteCodigo = valorCampo(registro, ['ambiente', 'codigo_ambiente', 'ambiente_codigo', 'Ambiente']);
+      const fecha = new Date(valorCampo(registro, ['fecha', 'fecha_clase', 'Fecha']));
+      const horaInicio = valorCampo(registro, ['hora_inicio', 'horaInicio', 'Hora Inicio']);
+      const horaFin = valorCampo(registro, ['hora_fin', 'horaFin', 'Hora Fin']);
+
+      if (!fichaCodigo || !instructorDocumento || !ambienteCodigo) {
+        throw new Error(`Fila ${fila}: Faltan los campos de ficha, instructor o ambiente`);
+      }
+
+      const ficha = await tx.ficha.findUnique({ where: { codigo: fichaCodigo } });
+      if (!ficha) {
+        throw new Error(`Fila ${fila}: La ficha con codigo ${fichaCodigo} no existe`);
+      }
+
+      const instructor = await tx.usuario.findUnique({ where: { documento: instructorDocumento } });
+      if (!instructor) {
+        throw new Error(`Fila ${fila}: El instructor con documento ${instructorDocumento} no existe`);
+      }
+
+      const ambiente = await tx.ambiente.findUnique({ where: { codigo: ambienteCodigo } });
+      if (!ambiente) {
+        throw new Error(`Fila ${fila}: El ambiente con codigo ${ambienteCodigo} no existe`);
+      }
+
+      if (Number.isNaN(fecha.getTime())) {
+        throw new Error(`Fila ${fila}: La fecha ${valorCampo(registro, ['fecha', 'fecha_clase', 'Fecha'])} no es valida`);
+      }
+
+      if (!horaInicio || !horaFin) {
+        throw new Error(`Fila ${fila}: La hora de inicio y la hora de fin son obligatorias`);
+      }
+
+      const estado = this.esClaseDeHoy(fecha) ? 'En Curso' : 'Programada';
+
+      await tx.clase_formacion.create({
+        data: {
+          fecha,
+          hora_inicio: new Date(`1970-01-01T${horaInicio.padStart(5, '0')}:00.000Z`),
+          hora_fin: new Date(`1970-01-01T${horaFin.padStart(5, '0')}:00.000Z`),
+          estado,
+          generada_automaticamente: true,
+          id_instructor: instructor.id_usuario,
+          id_ficha: ficha.id_ficha,
+          id_ambiente: ambiente.id_ambiente,
+        },
+      });
+
+      procesados += 1;
+      detalles.push({ fila, ok: true, identificador: fichaCodigo });
+    }
+
+    return { procesados, omitidos: 0, detalles };
+  }
+
+  // ==========================================
+  // METODOS DE APOYO (CLIENTE DE TRANSACCION)
+  // ==========================================
+
+  private async obtenerIdAmbiente(tx: Prisma.TransactionClient, codigo: string): Promise<number | null> {
+    if (!codigo) return null;
+
+    const ambiente = await tx.ambiente.findUnique({
+      where: { codigo },
+      select: { id_ambiente: true },
+    });
+
+    return ambiente?.id_ambiente ?? null;
+  }
+
+  private async obtenerOFicha(
+    tx: Prisma.TransactionClient,
+    codigo: string,
+    jornada?: string,
+  ): Promise<ficha | null> {
+    const fichaExistente = await tx.ficha.findUnique({
+      where: { codigo },
+    });
+
+    if (fichaExistente) {
+      return fichaExistente;
+    }
+
+    const primeraCoordinacion = await tx.coordinacion.findFirst({
+      orderBy: { id_coordinacion: 'asc' },
+    });
+    const primeraPrograma = await tx.programa_formacion.findFirst({
+      orderBy: { id_programa: 'asc' },
+    });
+
+    if (!primeraCoordinacion || !primeraPrograma) {
+      return null;
+    }
+
+    // Upsert de la ficha: si no existe se asocia a la primera coordinacion y programa de formacion.
+    const fichaCreada = await tx.ficha.upsert({
+      where: { codigo },
+      create: {
+        codigo,
+        jornada: jornada || 'Nocturna',
+        id_programa: primeraPrograma.id_programa,
+        id_coordinacion: primeraCoordinacion.id_coordinacion,
+      },
+      update: {
+        jornada: jornada || 'Nocturna',
+      },
+    });
+
+    return fichaCreada;
+  }
+
+  private async obtenerEmailDisponible(
+    tx: Prisma.TransactionClient,
+    documento: string,
+    email: string,
+  ): Promise<string> {
+    const emailNormalizado = email.trim().toLowerCase();
+    const emailGenerado = `${documento}@sigea.edu.co`;
+
+    if (!emailNormalizado || emailNormalizado === emailGenerado) {
+      return emailNormalizado;
+    }
+
+    const duplicado = await tx.usuario.findUnique({
+      where: { email: emailNormalizado },
+      select: { documento: true },
+    });
+
+    // Si el email ya pertenece a otro usuario, se genera uno con el documento.
+    if (duplicado && duplicado.documento !== documento) {
+      return emailGenerado;
+    }
+
+    return emailNormalizado;
+  }
+
+  private esClaseDeHoy(fecha: Date): boolean {
+    const hoy = new Date();
+    const inicioHoy = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), hoy.getUTCDate()));
+    const inicioFecha = new Date(Date.UTC(fecha.getUTCFullYear(), fecha.getUTCMonth(), fecha.getUTCDate()));
+
+    return inicioFecha.getTime() === inicioHoy.getTime();
+  }
+}
+
+// Exportamos la herramienta lista para ser usada por el Service.
+export const importacionRepository = new ImportacionRepository();

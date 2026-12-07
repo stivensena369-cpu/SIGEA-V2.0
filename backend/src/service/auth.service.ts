@@ -6,6 +6,12 @@ import { authRepository } from '../repository/auth.repository';
 // Expiración solicitada para el token de acceso.
 const JWT_EXPIRATION = '8h' as const;
 
+export interface ConsentimientoLogin {
+  aceptoTerminos?: boolean;
+  aceptoPrivacidad?: boolean;
+  origen?: string | null;
+}
+
 export class AuthService {
   /**
    * Valida las credenciales y genera un JWT de acceso.
@@ -15,8 +21,15 @@ export class AuthService {
    *   mismo error de credenciales inválidas.
    * - Un usuario inactivo tampoco puede iniciar sesión.
    * - El password_hash nunca se incluye en el objeto de respuesta.
+   * - Cuando el cliente envía el consentimiento legal (`aceptoTerminos` o
+   *   `aceptoPrivacidad` en true), se persiste la marca de tiempo del servidor y el
+   *   origen del consentimiento (`WEB` o `MOBILE`) en el registro del usuario.
    */
-  async login(documento: unknown, password: unknown) {
+  async login(
+    documento: unknown,
+    password: unknown,
+    consentimiento?: ConsentimientoLogin,
+  ) {
     // Validación de entrada: ambos campos son obligatorios y deben ser texto.
     if (
       typeof documento !== 'string' ||
@@ -63,8 +76,21 @@ export class AuthService {
       { expiresIn: JWT_EXPIRATION },
     );
 
+    // Se aplica el consentimiento legal cuando el cliente lo envía como aceptado.
+    let usuarioBase = usuario;
+
+    if (consentimiento?.aceptoTerminos || consentimiento?.aceptoPrivacidad) {
+      const consentimientoActualizado = await authRepository.registrarAceptacion(usuario.id_usuario, {
+        aceptoTerminosAt: consentimiento.aceptoTerminos ? new Date() : undefined,
+        aceptoPrivacidadAt: consentimiento.aceptoPrivacidad ? new Date() : undefined,
+        consentimientoOrigen: consentimiento.origen ?? undefined,
+      });
+
+      usuarioBase = consentimientoActualizado;
+    }
+
     // Se elimina estrictamente password_hash antes de retornar el usuario.
-    const { password_hash: _passwordHash, ...usuarioSinPassword } = usuario;
+    const { password_hash: _passwordHash, ...usuarioSinPassword } = usuarioBase;
 
     return {
       accessToken,

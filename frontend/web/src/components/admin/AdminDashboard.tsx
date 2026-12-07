@@ -24,6 +24,7 @@ import {
   getErrorMessage,
 } from '../../utils/format';
 import { QRBadgeModal } from '../common/QRBadgeModal';
+import { ImportacionMasivaView } from './ImportacionMasivaView';
 import {
   Shield,
   Database,
@@ -46,9 +47,10 @@ import {
   Keyboard,
   Mouse,
   Cpu,
+  UploadCloud,
 } from 'lucide-react';
 
-type TabAdmin = 'resumen' | 'historial' | 'auditoria' | 'activos' | 'ambientes';
+type TabAdmin = 'resumen' | 'historial' | 'auditoria' | 'activos' | 'ambientes' | 'importacion';
 
 interface DatosAdmin {
   activos: Activo[];
@@ -311,6 +313,7 @@ export const AdminDashboard: React.FC = () => {
     { id: 'auditoria', etiqueta: 'Auditoría', icono: <Activity className="w-4 h-4" />, total: datos.auditoria.length },
     { id: 'activos', etiqueta: 'Activos', icono: <Laptop className="w-4 h-4" />, total: datos.activos.length },
     { id: 'ambientes', etiqueta: 'Ambientes', icono: <MapPin className="w-4 h-4" />, total: datos.ambientes.length },
+    { id: 'importacion', etiqueta: 'Importación Masiva', icono: <UploadCloud className="w-4 h-4" /> },
   ];
 
   return (
@@ -1023,6 +1026,8 @@ export const AdminDashboard: React.FC = () => {
           </div>
         </div>
       )}
+
+      {activeTab === 'importacion' && <ImportacionMasivaView />}
 
       <QRBadgeModal activo={selectedBadgeAsset} onClose={() => setSelectedBadgeAsset(null)} />
     </div>
