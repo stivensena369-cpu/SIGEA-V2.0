@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Cookie, FileText, ShieldCheck, X } from 'lucide-react';
 
 /** Identificador de cada documento legal dentro del modal. */
@@ -39,12 +39,15 @@ const PESTANAS: TipoDocumentoLegal[] = ['privacidad', 'terminos', 'cookies'];
 
 export const LegalModal: React.FC<LegalModalProps> = ({ tipo, onClose }) => {
   const [pestana, setPestana] = useState<TipoDocumentoLegal>('privacidad');
+  const estabaAbierto = useRef(false);
+  const isOpen = tipo !== null;
 
   useEffect(() => {
-    if (tipo) {
+    if (isOpen && !estabaAbierto.current && tipo) {
       setPestana(tipo);
     }
-  }, [tipo]);
+    estabaAbierto.current = isOpen;
+  }, [isOpen, tipo]);
 
   useEffect(() => {
     if (!tipo) return;
@@ -63,10 +66,10 @@ export const LegalModal: React.FC<LegalModalProps> = ({ tipo, onClose }) => {
   const handleOverlayClick = (evento: React.MouseEvent<HTMLDivElement>) => {
     if (evento.target === evento.currentTarget) onClose();
   };
-  const Icono = ICONTOS[tipo];
+  const Icono = ICONTOS[pestana];
 
   const renderContenido = () => {
-    if (tipo === 'privacidad') {
+    if (pestana === 'privacidad') {
       return (
         <>
           <section className="bg-[#F1F5F9] border border-slate-200 rounded-xl p-4">
@@ -145,7 +148,7 @@ export const LegalModal: React.FC<LegalModalProps> = ({ tipo, onClose }) => {
       );
     }
 
-    if (tipo === 'terminos') {
+    if (pestana === 'terminos') {
       return (
         <>
           <section className="bg-[#F1F5F9] border border-slate-200 rounded-xl p-4">
@@ -234,7 +237,7 @@ export const LegalModal: React.FC<LegalModalProps> = ({ tipo, onClose }) => {
     );
   };
 
-  const documentoActual = ETIQUETAS[tipo];
+  const documentoActual = ETIQUETAS[pestana];
 
   return (
     <div
@@ -266,10 +269,10 @@ export const LegalModal: React.FC<LegalModalProps> = ({ tipo, onClose }) => {
         </div>
 
         {/* Pestañas */}
-        <div className="shrink-0 flex items-center gap-2 px-6 pt-4" role="tablist" aria-label="Documentos legales">
+        <div className="shrink-0 flex flex-wrap items-center gap-2 px-6 pt-4" role="tablist" aria-label="Documentos legales">
           {PESTANAS.map((id) => {
             const Icono = ICONTOS[id];
-            const activo = tipo === id;
+            const activo = pestana === id;
 
             return (
               <button
@@ -278,12 +281,12 @@ export const LegalModal: React.FC<LegalModalProps> = ({ tipo, onClose }) => {
                 role="tab"
                 aria-selected={activo}
                 onClick={() => setPestana(id)}
-                className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-colors ${
+                className={`flex-[1_1_12rem] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-colors ${
                   activo ? 'bg-[#13223B] text-white' : 'bg-[#F1F5F9] text-[#0F172A] hover:bg-slate-200'
                 }`}
               >
-                <Icono className="w-3.5 h-3.5" />
-                <span className="truncate">{ETIQUETAS[id].titulo}</span>
+                <Icono className="w-3.5 h-3.5 shrink-0" />
+                <span className="whitespace-normal leading-tight text-center">{ETIQUETAS[id].titulo}</span>
               </button>
             );
           })}

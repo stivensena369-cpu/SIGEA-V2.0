@@ -41,6 +41,13 @@ export interface InstructorListado {
   fecha_registro: Date;
 }
 
+export class ImportacionValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ImportacionValidationError';
+  }
+}
+
 const CAMPOS_INSTRUCTOR = {
   id_usuario: true,
   documento: true,
@@ -60,7 +67,7 @@ function valorCampo(registro: Record<string, any> | undefined, claves: string[])
     const valor = registro[clave];
     if (valor === null || valor === undefined) continue;
 
-    const texto = String(valor).trim();
+    const texto = limpiarSufijoEjemplo(String(valor));
     if (texto !== '') return texto;
   }
 
@@ -68,8 +75,13 @@ function valorCampo(registro: Record<string, any> | undefined, claves: string[])
 }
 
 function normalizarTexto(valor?: string | null): string {
-  const texto = (valor ?? '').trim();
-  return texto;
+  return limpiarSufijoEjemplo(valor ?? '');
+}
+
+function limpiarSufijoEjemplo(valor: string): string {
+  return valor
+    .replace(/\s*\((?:ejemplo|dato de ejemplo)\)\s*$/i, '')
+    .trim();
 }
 
 function normalizarTipo(valor?: string | null): string {
@@ -77,14 +89,43 @@ function normalizarTipo(valor?: string | null): string {
   return tipo;
 }
 
-// Extrae el tipo de activo (monitor, teclado, mouse, torre) desde la descripción cuando el campo "Tipo" no viene poblado.
+// Convierte las descripciones del inventario SENA a los tipos usados por SIGEA.
 function tipoDesdeDescripcion(descripcion?: string | null): string {
   const valor = normalizarTipo(descripcion).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (valor.includes('cpu integrada con monitor')) return 'all_in_one';
+  if (/\bcpu\b/.test(valor) || valor.includes('torre')) return 'torre';
   if (valor.includes('teclado')) return 'teclado';
   if (valor.includes('mouse') || valor.includes('raton')) return 'mouse';
-  if (valor.includes('torre') || valor.includes('cpu')) return 'torre';
   if (valor.includes('monitor')) return 'monitor';
+  if (valor.includes('silla')) return 'silla';
+  if (valor.includes('mueble')) return 'mueble';
+  if (valor.includes('televisor')) return 'televisor';
+  if (valor.includes('tablero')) return 'tablero';
   return '';
+}
+
+function tipoDesdeCampos(descripcion: string, tipo: string): string {
+  const desdeDescripcion = tipoDesdeDescripcion(descripcion);
+  if (desdeDescripcion) return desdeDescripcion;
+
+  const valor = normalizarTipo(tipo).replace(/\s+/g, '_');
+  if (valor === 'cpu') return 'torre';
+  if (valor === 'raton') return 'mouse';
+  return valor;
+}
+
+function atributo(atributos: string, clave: string): string {
+  const coincidencia = atributos.match(
+    new RegExp(`(?:^|[;,])\\s*${clave}\\s*:\\s*([^;,]+)`, 'i'),
+  );
+  return coincidencia ? limpiarSufijoEjemplo(coincidencia[1]) : '';
+}
+
+function ambienteDesdeAtributos(atributos: string): string {
+  const coincidencia = atributos.match(
+    /\bAMBIENTE\s*[:#-]?\s*([A-Z0-9][A-Z0-9_-]*)/i,
+  );
+  return coincidencia?.[1] ?? '';
 }
 
 export class ImportacionRepository {
@@ -131,18 +172,42 @@ export class ImportacionRepository {
       const registro = registros[indice];
       const fila = indice + 1;
 
-      const codigoBarras = valorCampo(registro, ['codigo_barras', 'Placa', 'placa', 'codigo']);
-      const tipo = normalizarTipo(
-        valorCampo(registro, ['tipo', 'Tipo', 'componente', 'categoria']) ||
-          tipoDesdeDescripcion(valorCampo(registro, ['Desc.', 'desc', 'descripcion'])),
+      const codigoBarras = valorCampo(registro, [
+        'codigo_barras',
+        'Placa',
+        'placa',
+        'codigo',
+      ]);
+      const descripcion = valorCampo(registro, [
+        'Desc.',
+        'desc',
+        'Descripción Actual',
+        'descripcion',
+      ]);
+      const atributos = valorCampo(registro, ['Atributos', 'atributos']);
+      const tipo = tipoDesdeCampos(
+        descripcion,
+        valorCampo(registro, ['tipo', 'Tipo', 'componente', 'categoria']),
       );
-      const marca = normalizarTexto(valorCampo(registro, ['marca', 'Marca', 'fabricante', 'Fabricante']));
-      const modelo = normalizarTexto(valorCampo(registro, ['modelo', 'Modelo', 'modelo']));
-      const serial = normalizarTexto(valorCampo(registro, ['serial', 'Serial', 'Atributos', 'atributos', 'SN', 'sn'])) || null;
-      const idAmbiente = await this.obtenerIdAmbiente(
-        tx,
-        valorCampo(registro, ['ambiente', 'codigo_ambiente', 'ambiente_codigo', 'Ambiente']),
-      );
+      const marca =
+        valorCampo(registro, ['marca', 'Marca', 'fabricante', 'Fabricante']) ||
+        atributo(atributos, 'MARCA');
+      const modelo =
+        valorCampo(registro, ['modelo', 'Modelo', 'modelo']) ||
+        atributo(atributos, 'MODELO');
+      const serial =
+        valorCampo(registro, ['serial', 'Serial', 'SN', 'sn']) ||
+        atributo(atributos, 'SERIAL') ||
+        null;
+      const ambienteCodigo =
+        valorCampo(registro, [
+          'ambiente',
+          'codigo_ambiente',
+          'ambiente_codigo',
+          'Ambiente',
+        ]) ||
+        ambienteDesdeAtributos(atributos) ||
+        '412';
 
       if (!codigoBarras) {
         omitidos += 1;
@@ -163,7 +228,10 @@ export class ImportacionRepository {
         modelo: modelo || null,
         serial,
         estado_actual: 'disponible',
-        id_ambiente_actual: idAmbiente,
+        id_ambiente_actual: await this.obtenerOCrearAmbienteId(
+          tx,
+          ambienteCodigo,
+        ),
       };
 
       // Upsert por codigo_barras (columna unica de PostgreSQL).
@@ -234,10 +302,20 @@ export class ImportacionRepository {
       }
 
       const documento = valorCampo(registro, ['documento', 'Documento', 'documento_aprendiz', 'Documento Aprendiz', 'cedula', 'Cedula']);
+      if (!documento) {
+        omitidos += 1;
+        detalles.push({
+          fila,
+          ok: false,
+          mensaje: `Fila ${fila}: Falta el número de documento del aprendiz.`,
+        });
+        continue;
+      }
+
       const nombres = normalizarTexto(valorCampo(registro, ['nombres', 'Nombres', 'nombre', 'Nombre']));
       const apellidos = normalizarTexto(valorCampo(registro, ['apellidos', 'Apellidos', 'apellido', 'Apellido']));
       const email = normalizarTexto(valorCampo(registro, ['email', 'Email', 'correo', 'Correo'])).toLowerCase() || `${documento}@sigea.edu.co`;
-      const passwordHash = await Bun.password.hash('123456', { algorithm: 'bcrypt' });
+      const passwordHash = await Bun.password.hash(documento, { algorithm: 'bcrypt' });
 
       // El email debe ser unico: si colisiona con otro usuario se genera uno nuevo con el documento.
       const emailFinal = await this.obtenerEmailDisponible(tx, documento, email);
@@ -286,7 +364,7 @@ export class ImportacionRepository {
   // IMPORTACION DE PROGRAMACION (CLASE DE FORMACION)
   // ==========================================
 
-private async importarProgramacion(
+  private async importarProgramacion(
     tx: Prisma.TransactionClient,
     registros: Record<string, any>[],
   ): Promise<ResultadoImportacion> {
@@ -297,6 +375,7 @@ private async importarProgramacion(
       const registro = registros[indice];
       const fila = indice + 1;
 
+      const trimestre = valorCampo(registro, ['trimestre', 'Trimestre']);
       const fichaCodigo = valorCampo(registro, ['ficha', 'Ficha', 'codigo_ficha', 'Codigo Ficha']);
       const instructorDocumento = valorCampo(
         registro,
@@ -306,15 +385,23 @@ private async importarProgramacion(
         registro,
         ['ambiente', 'codigo_ambiente', 'ambiente_codigo', 'Ambiente'],
       );
+      const competencia = valorCampo(
+        registro,
+        ['competencia', 'Competencia', 'competencia_descripcion'],
+      );
 
       if (!fichaCodigo || !instructorDocumento || !ambienteCodigo) {
-        throw new Error(`Fila ${fila}: Faltan los campos de ficha, instructor o ambiente`);
+        throw new ImportacionValidationError(
+          `Fila ${fila}: Completa los campos ficha, documento_instructor y ambiente.`,
+        );
       }
 
       // Verificar que la ficha exista en PostgreSQL
-      let ficha = await tx.ficha.findUnique({ where: { codigo: fichaCodigo } });
+      const ficha = await tx.ficha.findUnique({ where: { codigo: fichaCodigo } });
       if (!ficha) {
-        throw new Error(`La ficha [${fichaCodigo}] no está registrada. Impórtala primero en el Paso 2.`);
+        throw new ImportacionValidationError(
+          `Fila ${fila}: La ficha ${fichaCodigo} no existe. Impórtala primero en el Paso 2.`,
+        );
       }
 
       // Verificar que el instructor exista en usuario con rol instructor
@@ -323,26 +410,17 @@ private async importarProgramacion(
         select: { id_usuario: true, rol: true },
       });
       if (!instructor) {
-        throw new Error(`El instructor con documento [${instructorDocumento}] no está registrado. Créalo primero en la pestaña Instructores.`);
+        throw new ImportacionValidationError(
+          `Fila ${fila}: El instructor con documento ${instructorDocumento} no existe. Regístralo primero en la pestaña Instructores.`,
+        );
       }
       if (instructor.rol !== 'instructor') {
-        throw new Error(`El documento [${instructorDocumento}] no tiene rol de instructor.`);
+        throw new ImportacionValidationError(
+          `Fila ${fila}: El documento ${instructorDocumento} no corresponde a una cuenta de instructor.`,
+        );
       }
 
-      // Buscar o crear el ambiente automáticamente (upsert por codigo)
-      const ambiente = await tx.ambiente.upsert({
-        where: { codigo: ambienteCodigo },
-        create: {
-          codigo: ambienteCodigo,
-          nombre: ambienteCodigo,
-          tipo: 'Laboratorio',
-          capacidad: 30,
-          sede: {},
-        },
-        update: {
-          nombre: ambienteCodigo,
-        },
-      });
+      const ambiente = await this.obtenerOCrearAmbiente(tx, ambienteCodigo);
 
       // Determinar el estado: 'En Curso' si es la clase de hoy, sino 'Programada'
       const fecha = new Date(valorCampo(registro, ['fecha', 'fecha_clase', 'Fecha']));
@@ -350,14 +428,26 @@ private async importarProgramacion(
       const horaFin = valorCampo(registro, ['hora_fin', 'horaFin', 'Hora Fin']);
 
       if (Number.isNaN(fecha.getTime())) {
-        throw new Error(`Fila ${fila}: La fecha no es válida`);
+        throw new ImportacionValidationError(
+          `Fila ${fila}: La fecha no es válida. Usa el formato YYYY-MM-DD.`,
+        );
       }
 
-      if (!horaInicio || !horaFin) {
-        throw new Error(`Fila ${fila}: La hora de inicio y la hora de fin son obligatorias`);
+      const inicioNormalizado = this.normalizarHora(horaInicio);
+      const finNormalizado = this.normalizarHora(horaFin);
+      if (!inicioNormalizado || !finNormalizado) {
+        throw new ImportacionValidationError(
+          `Fila ${fila}: Las horas deben tener el formato HH:mm válido (por ejemplo, 08:00).`,
+        );
       }
 
       const estado = this.esClaseDeHoy(fecha) ? 'En Curso' : 'Programada';
+      if (trimestre.length > 20) {
+        throw new ImportacionValidationError(
+          `Fila ${fila}: El trimestre no puede superar los 20 caracteres.`,
+        );
+      }
+      const fechaISO = fecha.toISOString().slice(0, 10);
 
       // Crear o actualizar la clase_formacion conectando todos los elementos
       // Usamos un enfoque: intentar crear, si ya existe actualizar
@@ -370,31 +460,36 @@ private async importarProgramacion(
       });
 
       if (claseExistente) {
-        // Actualizar clase existente
-        await tx.clase_formacion.update({
-          where: { id_clase: claseExistente.id_clase },
-          data: {
-            fecha,
-            hora_inicio: new Date(`1970-01-01T${horaInicio.padStart(5, '0')}:00.000Z`),
-            hora_fin: new Date(`1970-01-01T${horaFin.padStart(5, '0')}:00.000Z`),
-            estado,
-            id_ambiente: ambiente.id_ambiente,
-          },
-        });
+        await tx.$executeRaw`
+          UPDATE clase_formacion
+          SET fecha = ${fechaISO}::date,
+              hora_inicio = ${inicioNormalizado}::time,
+              hora_fin = ${finNormalizado}::time,
+              trimestre = ${trimestre || null},
+              competencia = ${competencia || null},
+              estado = ${estado},
+              id_ambiente = ${ambiente.id_ambiente}
+          WHERE id_clase = ${claseExistente.id_clase}
+        `;
       } else {
-        // Crear nueva clase
-        await tx.clase_formacion.create({
-          data: {
-            fecha,
-            hora_inicio: new Date(`1970-01-01T${horaInicio.padStart(5, '0')}:00.000Z`),
-            hora_fin: new Date(`1970-01-01T${horaFin.padStart(5, '0')}:00.000Z`),
-            estado,
-            generada_automaticamente: false,
-            id_instructor: instructor.id_usuario,
-            id_ficha: ficha.id_ficha,
-            id_ambiente: ambiente.id_ambiente,
-          },
-        });
+        await tx.$executeRaw`
+          INSERT INTO clase_formacion (
+            fecha, hora_inicio, hora_fin, trimestre, competencia, estado,
+            generada_automaticamente, id_instructor, id_ficha, id_ambiente
+          )
+          VALUES (
+            ${fechaISO}::date,
+            ${inicioNormalizado}::time,
+            ${finNormalizado}::time,
+            ${trimestre || null},
+            ${competencia || null},
+            ${estado},
+            false,
+            ${instructor.id_usuario},
+            ${ficha.id_ficha},
+            ${ambiente.id_ambiente}
+          )
+        `;
       }
 
       // Vincular al instructor con la ficha en usuario_ficha si aún no está asociado
@@ -411,7 +506,17 @@ private async importarProgramacion(
       });
 
       procesados += 1;
-      detalles.push({ fila, ok: true, identificador: fichaCodigo });
+      detalles.push({
+        fila,
+        ok: true,
+        identificador: fichaCodigo,
+        mensaje: [
+          trimestre ? `Trimestre ${trimestre}` : '',
+          competencia ? `Competencia: ${competencia}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      });
     }
 
     return { procesados, omitidos: 0, detalles };
@@ -450,15 +555,58 @@ private async importarProgramacion(
   // METODOS DE APOYO (CLIENTE DE TRANSACCION)
   // ==========================================
 
-  private async obtenerIdAmbiente(tx: Prisma.TransactionClient, codigo: string): Promise<number | null> {
-    if (!codigo) return null;
+  private async obtenerOCrearAmbienteId(
+    tx: Prisma.TransactionClient,
+    codigo: string,
+  ): Promise<number> {
+    const ambiente = await this.obtenerOCrearAmbiente(tx, codigo);
+    return ambiente.id_ambiente;
+  }
 
-    const ambiente = await tx.ambiente.findUnique({
-      where: { codigo },
+  private async obtenerOCrearAmbiente(
+    tx: Prisma.TransactionClient,
+    codigo: string,
+  ): Promise<{ id_ambiente: number }> {
+    const codigoLimpio = normalizarTexto(codigo);
+    if (!codigoLimpio || codigoLimpio.length > 30) {
+      throw new ImportacionValidationError(
+        'El código de ambiente es obligatorio y no puede superar 30 caracteres.',
+      );
+    }
+
+    const existente = await tx.ambiente.findUnique({
+      where: { codigo: codigoLimpio },
       select: { id_ambiente: true },
     });
+    if (existente) return existente;
 
-    return ambiente?.id_ambiente ?? null;
+    const sede = await tx.sede.findFirst({
+      orderBy: { id_sede: 'asc' },
+      select: { id_sede: true },
+    });
+    if (!sede) {
+      throw new ImportacionValidationError(
+        `No hay una sede registrada para crear el ambiente ${codigoLimpio}. Registra primero una sede.`,
+      );
+    }
+
+    return tx.ambiente.create({
+      data: {
+        codigo: codigoLimpio,
+        nombre: `Ambiente ${codigoLimpio}`,
+        tipo: 'Laboratorio',
+        capacidad: 30,
+        tiene_torre: false,
+        id_sede: sede.id_sede,
+      },
+      select: { id_ambiente: true },
+    });
+  }
+
+  private normalizarHora(valor: string): string | null {
+    const coincidencia = valor.trim().match(/^([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/);
+    if (!coincidencia) return null;
+    return `${coincidencia[1].padStart(2, '0')}:${coincidencia[2]}`;
   }
 
   /**

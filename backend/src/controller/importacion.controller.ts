@@ -1,5 +1,6 @@
 // backend/src/controller/importacion.controller.ts
 import { Request, Response } from 'express';
+import { responderErrorControlador } from '../middlewares/errorHandler';
 import { importacionService } from '../service/importacion.service';
 
 export class ImportacionController {
@@ -27,11 +28,13 @@ export class ImportacionController {
         message: 'Importación masiva procesada exitosamente',
         data: resultado,
       });
-    } catch (error: any) {
-      return res.status(400).json({
-        success: false,
-        message: error.message || 'Error al procesar la importación masiva',
-      });
+    } catch (error) {
+      return responderErrorControlador(
+        res,
+        error,
+        'No fue posible procesar la importación masiva.',
+        400,
+      );
     }
   }
 
@@ -56,11 +59,13 @@ export class ImportacionController {
         message: 'Instructor registrado exitosamente',
         data: instructor,
       });
-    } catch (error: any) {
-      return res.status(400).json({
-        success: false,
-        message: error.message || 'Error al registrar el instructor',
-      });
+    } catch (error) {
+      return responderErrorControlador(
+        res,
+        error,
+        'No fue posible registrar el instructor.',
+        400,
+      );
     }
   }
 
@@ -76,11 +81,12 @@ export class ImportacionController {
         success: true,
         data: instructores,
       });
-    } catch (error: any) {
-      return res.status(500).json({
-        success: false,
-        message: error.message || 'Error al listar los instructores',
-      });
+    } catch (error) {
+      return responderErrorControlador(
+        res,
+        error,
+        'No fue posible listar los instructores.',
+      );
     }
   }
 }

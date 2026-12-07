@@ -7,6 +7,7 @@ import type {
   ApiEnvelope,
   ClaseActiva,
   LoginData,
+  NovedadActivo,
   RegistroUso,
   ReportePuesto,
   TipoComponente,
@@ -240,4 +241,9 @@ export function finalizarPuestoMobile(
 /** GET /api/registros-uso/historial */
 export function getHistorialMobile(): Promise<ApiEnvelope<RegistroUso[]>> {
   return apiFetch<RegistroUso[]>('/registros-uso/historial');
+}
+
+/** GET /api/activos/novedades (instructores y administradores). */
+export function getNovedadesMobile(): Promise<ApiEnvelope<NovedadActivo[]>> {
+  return apiFetch<NovedadActivo[]>('/activos/novedades');
 }

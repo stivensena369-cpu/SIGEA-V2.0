@@ -65,6 +65,8 @@ model clase_formacion {
   fecha                    DateTime                  @db.Date
   hora_inicio              DateTime                  @db.Time(6)
   hora_fin                 DateTime                  @db.Time(6)
+  trimestre                String?                   @db.VarChar(20)
+  competencia              String?                   @db.Text
   estado                   String                    @db.VarChar(50)
   generada_automaticamente Boolean                   @default(true)
   id_instructor            Int

@@ -1,6 +1,6 @@
 // backend/src/controller/activo.controller.ts
 import { Request, Response } from 'express';
-import { AppError } from '../middlewares/errorHandler';
+import { responderErrorControlador } from '../middlewares/errorHandler';
 import { activoService } from '../service/activo.service';
 
 export class ActivoController {
@@ -14,11 +14,8 @@ export class ActivoController {
         message: 'Activo registrado exitosamente',
         data: nuevoActivo
       });
-    } catch (error: any) {
-      return res.status(400).json({
-        success: false,
-        message: error.message || 'Error al registrar el activo'
-      });
+    } catch (error) {
+      return responderErrorControlador(res, error, 'No fue posible registrar el activo.', 400);
     }
   }
 
@@ -30,11 +27,8 @@ export class ActivoController {
         success: true,
         data: activos
       });
-    } catch (error: any) {
-      return res.status(500).json({
-        success: false,
-        message: error.message || 'Error al obtener los activos'
-      });
+    } catch (error) {
+      return responderErrorControlador(res, error, 'No fue posible obtener los activos.');
     }
   }
 
@@ -50,13 +44,13 @@ export class ActivoController {
         message: 'Código de barras validado correctamente',
         data: activo,
       });
-    } catch (error: any) {
-      const statusCode = error instanceof AppError ? error.statusCode : 400;
-
-      return res.status(statusCode).json({
-        success: false,
-        message: error.message || 'No se pudo validar el código de barras',
-      });
+    } catch (error) {
+      return responderErrorControlador(
+        res,
+        error,
+        'No se pudo validar el código de barras.',
+        400,
+      );
     }
   }
 
@@ -69,11 +63,8 @@ export class ActivoController {
         success: true,
         data: activo
       });
-    } catch (error: any) {
-      return res.status(404).json({
-        success: false,
-        message: error.message
-      });
+    } catch (error) {
+      return responderErrorControlador(res, error, 'No se encontró el activo.', 404);
     }
   }
 
@@ -87,11 +78,8 @@ export class ActivoController {
         message: 'Activo actualizado exitosamente',
         data: activoActualizado
       });
-    } catch (error: any) {
-      return res.status(400).json({
-        success: false,
-        message: error.message
-      });
+    } catch (error) {
+      return responderErrorControlador(res, error, 'No fue posible actualizar el activo.', 400);
     }
   }
 
@@ -104,11 +92,8 @@ export class ActivoController {
         success: true,
         message: 'Activo eliminado exitosamente'
       });
-    } catch (error: any) {
-      return res.status(404).json({
-        success: false,
-        message: error.message
-      });
+    } catch (error) {
+      return responderErrorControlador(res, error, 'No se encontró el activo.', 404);
     }
   }
 }

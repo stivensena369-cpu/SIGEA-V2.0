@@ -1,6 +1,6 @@
 // backend/src/controller/auth.controller.ts
 import { Request, Response } from 'express';
-import { AppError } from '../middlewares/errorHandler';
+import { responderErrorControlador } from '../middlewares/errorHandler';
 import { authService } from '../service/auth.service';
 
 export class AuthController {
@@ -27,14 +27,13 @@ export class AuthController {
         message: 'Inicio de sesión exitoso',
         data,
       });
-    } catch (error: any) {
-      // AppError permite conservar el código HTTP definido en la capa service.
-      const statusCode = error instanceof AppError ? error.statusCode : 500;
-
-      return res.status(statusCode).json({
-        success: false,
-        message: error.message || 'Error al iniciar sesión',
-      });
+    } catch (error) {
+      return responderErrorControlador(
+        res,
+        error,
+        'No fue posible iniciar sesión. Verifica tus datos e inténtalo nuevamente.',
+        401,
+      );
     }
   }
 }

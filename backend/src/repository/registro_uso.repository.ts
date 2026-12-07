@@ -3,20 +3,58 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../database/prisma';
 import { usuarioPublicoSelect } from '../utils/prisma-selects';
 
-// Valid types for novedad_activo CHECK constraint (must match pg constraints)
-export const TIPOS_NOVEDAD = ['Funcional', 'Físico', 'Eléctrico', 'Otro'];
+export const TIPOS_NOVEDAD = [
+  'Fallo Físico',
+  'Fallo Eléctrico',
+  'Falta Accesorio',
+  'Desgaste',
+  'Otro',
+] as const;
+export const SEVERIDADES_NOVEDAD = ['Baja', 'Media', 'Alta', 'Crítica'] as const;
+export const ESTADOS_NOVEDAD = ['Abierta', 'En Revisión', 'Resuelta'] as const;
 
-// Valid states for novedad_activo
-export const ESTADOS_NOVEDAD = ['Abierta', 'Con novedad', 'Resuelta'];
-
-/** Validates that a tipo_novedad value is allowed */
-function validarTipoNovedad(tipo: string): boolean {
-  return TIPOS_NOVEDAD.includes(tipo);
+function normalizarTexto(valor: string): string {
+  return valor
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
 }
 
-/** Validates that an estado_novedad value is allowed */
-function validarEstadoNovedad(estado: string): boolean {
-  return ESTADOS_NOVEDAD.includes(estado);
+export function normalizarTipoNovedad(tipo: string): string | null {
+  const normalizado = normalizarTexto(tipo);
+  const equivalencias: Record<string, string> = {
+    funcional: 'Fallo Físico',
+    fisico: 'Fallo Físico',
+    'fallo fisico': 'Fallo Físico',
+    electrico: 'Fallo Eléctrico',
+    'fallo electrico': 'Fallo Eléctrico',
+    'falta accesorio': 'Falta Accesorio',
+    desgaste: 'Desgaste',
+    otro: 'Otro',
+  };
+  return equivalencias[normalizado] ?? null;
+}
+
+export function normalizarSeveridad(severidad: string): string | null {
+  const normalizado = normalizarTexto(severidad);
+  const equivalencias: Record<string, string> = {
+    baja: 'Baja',
+    media: 'Media',
+    alta: 'Alta',
+    critica: 'Crítica',
+  };
+  return equivalencias[normalizado] ?? null;
+}
+
+export function normalizarEstadoNovedad(estado: string): string | null {
+  const normalizado = normalizarTexto(estado);
+  const equivalencias: Record<string, string> = {
+    abierta: 'Abierta',
+    'en revision': 'En Revisión',
+    resuelta: 'Resuelta',
+  };
+  return equivalencias[normalizado] ?? null;
 }
 
 // Relaciones comunes para devolver un registro de uso completo y seguro.
@@ -59,8 +97,30 @@ export interface ActivoParaRegistro {
 export interface NovedadPuesto {
   id_activo: number;
   tipo_novedad: string;
+  severidad: string;
   descripcion: string;
 }
+
+const novedadListaInclude = {
+  activo: {
+    include: {
+      ambiente: true,
+    },
+  },
+  clase_formacion: {
+    include: {
+      ambiente: true,
+      ficha: true,
+    },
+  },
+  usuario: {
+    select: {
+      nombres: true,
+      apellidos: true,
+      documento: true,
+    },
+  },
+} satisfies Prisma.novedad_activoInclude;
 
 export interface CrearRegistroUsoData {
   id_usuario: number;
@@ -195,25 +255,10 @@ export class RegistroUsoRepository {
 
       // Reporte de estado inicial: novedad declarada por el aprendiz al abrir.
       if (novedades.length > 0) {
-        // Validar tipos de novedad antes de crear registros
-        const tiposInvalidos = novedades.filter(
-          (n) => !validarTipoNovedad(n.tipo_novedad)
-        );
-        if (tiposInvalidos.length > 0) {
-          throw new Error(
-            `Tipo de novedad inválido: ${tiposInvalidos[0].tipo_novedad}. Use uno de: ${TIPOS_NOVEDAD.join(', ')}`
-          );
-        }
-
         await tx.novedad_activo.createMany({
-          data: novedades.map((novedad) => ({
-            id_activo: novedad.id_activo,
-            reportado_por: data.id_usuario,
-            rol_reportante: 'Aprendiz',
-            id_clase: data.id_clase,
-            tipo_novedad: novedad.tipo_novedad,
-            descripcion: novedad.descripcion,
-          })),
+          data: novedades.map((novedad) =>
+            this.aDatosNovedad(novedad, data.id_usuario, data.id_clase),
+          ),
         });
 
         await tx.reporte.createMany({
@@ -308,25 +353,14 @@ export class RegistroUsoRepository {
       }
 
       if (novedades.length > 0) {
-        // Validar tipos de novedad antes de crear registros
-        const tiposInvalidos = novedades.filter(
-          (n) => !validarTipoNovedad(n.tipo_novedad)
-        );
-        if (tiposInvalidos.length > 0) {
-          throw new Error(
-            `Tipo de novedad inválido: ${tiposInvalidos[0].tipo_novedad}. Use uno de: ${TIPOS_NOVEDAD.join(', ')}`
-          );
-        }
-
         await tx.novedad_activo.createMany({
-          data: novedades.map((novedad) => ({
-            id_activo: novedad.id_activo,
-            reportado_por: registroAbierto.id_usuario,
-            rol_reportante: 'Aprendiz',
-            id_clase: registroAbierto.id_clase,
-            tipo_novedad: novedad.tipo_novedad,
-            descripcion: novedad.descripcion,
-          })),
+          data: novedades.map((novedad) =>
+            this.aDatosNovedad(
+              novedad,
+              registroAbierto.id_usuario,
+              registroAbierto.id_clase,
+            ),
+          ),
         });
 
         await tx.reporte.createMany({
@@ -339,16 +373,35 @@ export class RegistroUsoRepository {
         });
       }
 
-      await tx.activo.updateMany({
+      const novedadesAbiertas = await tx.novedad_activo.findMany({
         where: {
-          id_activo: {
-            in: activos.map((activo) => activo.id_activo),
-          },
+          id_activo: { in: activos.map((activo) => activo.id_activo) },
+          OR: [{ estado: { not: 'Resuelta' } }, { estado: null }],
         },
-        data: {
-          estado_actual: 'disponible',
-        },
+        select: { id_activo: true },
       });
+      const idsEnMantenimiento = [
+        ...new Set([
+          ...novedades.map((novedad) => novedad.id_activo),
+          ...novedadesAbiertas.map((novedad) => novedad.id_activo),
+        ]),
+      ];
+      const idsDisponibles = activos
+        .map((activo) => activo.id_activo)
+        .filter((id_activo) => !idsEnMantenimiento.includes(id_activo));
+
+      if (idsDisponibles.length > 0) {
+        await tx.activo.updateMany({
+          where: { id_activo: { in: idsDisponibles } },
+          data: { estado_actual: 'disponible' },
+        });
+      }
+      if (idsEnMantenimiento.length > 0) {
+        await tx.activo.updateMany({
+          where: { id_activo: { in: idsEnMantenimiento } },
+          data: { estado_actual: 'en_mantenimiento' },
+        });
+      }
 
       await tx.auditoria.create({
         data: {
@@ -370,12 +423,64 @@ export class RegistroUsoRepository {
    * Historial del aprendiz: únicamente sus propios registros.
    */
   async obtenerHistorialAprendiz(id_usuario: number) {
-    return prisma.registro_uso.findMany({
+    const registros = await prisma.registro_uso.findMany({
       where: { id_usuario },
       include: registroUsoInclude,
       orderBy: {
         fecha_hora_registro: 'desc',
       },
+    });
+
+    const idsClase = [...new Set(registros.map((registro) => registro.id_clase))];
+    const novedades = idsClase.length
+      ? await prisma.novedad_activo.findMany({
+          where: {
+            reportado_por: id_usuario,
+            id_clase: { in: idsClase },
+          },
+          include: {
+            activo: {
+              select: {
+                id_activo: true,
+                codigo_barras: true,
+                tipo: true,
+              },
+            },
+          },
+          orderBy: { fecha_reporte: { sort: 'desc', nulls: 'last' } },
+        })
+      : [];
+
+    return registros.map((registro) => {
+      const activosDelRegistro = new Set(
+        registro.registro_uso_activo.map((item) => item.id_activo),
+      );
+      const inicio = registro.fecha_hora_registro.getTime() - 5 * 60 * 1000;
+      const fin = (registro.fecha_hora_fin ?? new Date()).getTime() + 5 * 60 * 1000;
+
+      return {
+        ...registro,
+        novedades_reportadas: novedades
+          .filter((novedad) => {
+            const fecha = novedad.fecha_reporte?.getTime();
+            return (
+              novedad.id_clase === registro.id_clase &&
+              activosDelRegistro.has(novedad.id_activo) &&
+              fecha !== undefined &&
+              fecha >= inicio &&
+              fecha <= fin
+            );
+          })
+          .map((novedad) => ({
+            id_novedad: novedad.id_novedad,
+            tipo_novedad: novedad.tipo_novedad,
+            severidad: novedad.prioridad,
+            descripcion: novedad.descripcion,
+            estado_novedad: novedad.estado,
+            fecha_reporte: novedad.fecha_reporte,
+            activo: novedad.activo,
+          })),
+      };
     });
   }
 
@@ -408,6 +513,118 @@ export class RegistroUsoRepository {
         fecha_hora_registro: 'desc',
       },
     });
+  }
+
+  async listarNovedades(id_instructor?: number) {
+    const novedades = await prisma.novedad_activo.findMany({
+      where: id_instructor === undefined
+        ? undefined
+        : {
+            clase_formacion: {
+              is: { id_instructor },
+            },
+          },
+      include: novedadListaInclude,
+      orderBy: { fecha_reporte: 'desc' },
+    });
+
+    return novedades.map((novedad) => ({
+      ...novedad,
+      severidad: novedad.prioridad,
+      estado_novedad: novedad.estado,
+      activo: {
+        ...novedad.activo,
+        descripcion:
+          [novedad.activo.marca, novedad.activo.modelo].filter(Boolean).join(' ') ||
+          novedad.activo.tipo,
+      },
+    }));
+  }
+
+  async actualizarEstadoNovedad(id_novedad: number, estado_novedad: string) {
+    const estado = normalizarEstadoNovedad(estado_novedad);
+    if (!estado || !ESTADOS_NOVEDAD.includes(estado as (typeof ESTADOS_NOVEDAD)[number])) {
+      return null;
+    }
+
+    return prisma.$transaction(async (tx) => {
+      const novedad = await tx.novedad_activo.update({
+        where: { id_novedad },
+        data: {
+          estado,
+          fecha_resolucion: estado === 'Resuelta' ? new Date() : null,
+        },
+        include: { activo: true },
+      });
+
+      const estadoActivo = novedad.activo.estado_actual.trim().toLowerCase();
+      const otrasNovedadesAbiertas =
+        estado === 'Resuelta'
+          ? await tx.novedad_activo.count({
+              where: {
+                id_activo: novedad.id_activo,
+                id_novedad: { not: id_novedad },
+                OR: [{ estado: { not: 'Resuelta' } }, { estado: null }],
+              },
+            })
+          : 0;
+
+      if (
+        estado === 'Resuelta' &&
+        otrasNovedadesAbiertas === 0 &&
+        estadoActivo === 'en_mantenimiento'
+      ) {
+        await tx.activo.update({
+          where: { id_activo: novedad.id_activo },
+          data: { estado_actual: 'disponible' },
+        });
+      } else if (
+        estado !== 'Resuelta' &&
+        estadoActivo !== 'en_uso' &&
+        estadoActivo !== 'dado_de_baja' &&
+        estadoActivo !== 'dado_baja' &&
+        estadoActivo !== 'dado de baja'
+      ) {
+        await tx.activo.update({
+          where: { id_activo: novedad.id_activo },
+          data: { estado_actual: 'en_mantenimiento' },
+        });
+      }
+
+      return {
+        ...novedad,
+        severidad: novedad.prioridad,
+        estado_novedad: novedad.estado,
+      };
+    });
+  }
+
+  private aDatosNovedad(
+    novedad: NovedadPuesto,
+    reportado_por: number,
+    id_clase: number,
+  ): Prisma.novedad_activoCreateManyInput {
+    const tipo_novedad = normalizarTipoNovedad(novedad.tipo_novedad);
+    const prioridad = normalizarSeveridad(novedad.severidad);
+
+    if (
+      !tipo_novedad ||
+      !TIPOS_NOVEDAD.includes(tipo_novedad as (typeof TIPOS_NOVEDAD)[number]) ||
+      !prioridad ||
+      !SEVERIDADES_NOVEDAD.includes(prioridad as (typeof SEVERIDADES_NOVEDAD)[number])
+    ) {
+      throw new Error('El tipo o la severidad de la novedad no son válidos.');
+    }
+
+    return {
+      id_activo: novedad.id_activo,
+      reportado_por,
+      rol_reportante: 'Aprendiz',
+      id_clase,
+      tipo_novedad,
+      prioridad,
+      descripcion: novedad.descripcion,
+    };
   }
 }
 

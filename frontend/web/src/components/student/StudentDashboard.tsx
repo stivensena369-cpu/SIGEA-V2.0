@@ -72,7 +72,14 @@ const SLOT_TORRE: ComponentePuesto = {
   descripcion: 'Unidad central del computador',
 };
 
-const TIPOS_NOVEDAD = ['Funcional', 'Físico', 'Eléctrico', 'Otro'];
+const TIPOS_NOVEDAD = [
+  'Fallo Físico',
+  'Fallo Eléctrico',
+  'Falta Accesorio',
+  'Desgaste',
+  'Otro',
+];
+const SEVERIDADES_NOVEDAD = ['Baja', 'Media', 'Alta', 'Crítica'];
 
 function IconoComponente({ tipo }: { tipo: TipoComponente }) {
   if (tipo === 'teclado') return <Keyboard className="w-6 h-6" />;
@@ -110,13 +117,15 @@ export const StudentDashboard: React.FC = () => {
   const [showInitialModal, setShowInitialModal] = useState(false);
   const [initialEstado, setInitialEstado] = useState<'Operativo' | 'Con novedad'>('Operativo');
   const [initialNovedadTipo, setInitialNovedadTipo] = useState<TipoComponente>('monitor');
-  const [initialTipoNovedad, setInitialTipoNovedad] = useState('Funcional');
+  const [initialTipoNovedad, setInitialTipoNovedad] = useState('Fallo Físico');
+  const [initialSeveridad, setInitialSeveridad] = useState('Media');
   const [initialDescripcion, setInitialDescripcion] = useState('');
 
   // Reporte final de entrega antes de cerrar el registro.
   const [finalEstado, setFinalEstado] = useState<'Operativo' | 'Con novedad'>('Operativo');
   const [finalNovedadCodigo, setFinalNovedadCodigo] = useState('');
-  const [finalTipoNovedad, setFinalTipoNovedad] = useState('Funcional');
+  const [finalTipoNovedad, setFinalTipoNovedad] = useState('Fallo Físico');
+  const [finalSeveridad, setFinalSeveridad] = useState('Media');
   const [finalDescripcion, setFinalDescripcion] = useState('');
 
   const aviso = useCallback((success: boolean, message: string) => {
@@ -296,7 +305,8 @@ export const StudentDashboard: React.FC = () => {
   const abrirReporteInicial = () => {
     setInitialEstado('Operativo');
     setInitialNovedadTipo(slots[0]?.tipo ?? 'monitor');
-    setInitialTipoNovedad('Funcional');
+    setInitialTipoNovedad('Fallo Físico');
+    setInitialSeveridad('Media');
     setInitialDescripcion('');
     setShowInitialModal(true);
   };
@@ -321,6 +331,7 @@ export const StudentDashboard: React.FC = () => {
           {
             codigo_barras: codigo,
             tipo_novedad: initialTipoNovedad,
+            severidad: initialSeveridad,
             descripcion: initialDescripcion.trim(),
           },
         ],
@@ -335,7 +346,8 @@ export const StudentDashboard: React.FC = () => {
     if (!registroActivo) return;
 
     setFinalEstado('Operativo');
-    setFinalTipoNovedad('Funcional');
+    setFinalTipoNovedad('Fallo Físico');
+    setFinalSeveridad('Media');
     setFinalDescripcion('');
     setFinalNovedadCodigo(registroActivo.registro_uso_activo[0]?.activo.codigo_barras ?? '');
     setShowFinalizeModal(true);
@@ -379,6 +391,7 @@ export const StudentDashboard: React.FC = () => {
           {
             codigo_barras: finalNovedadCodigo,
             tipo_novedad: finalTipoNovedad,
+            severidad: finalSeveridad,
             descripcion: finalDescripcion.trim(),
           },
         ],
@@ -1073,6 +1086,28 @@ export const StudentDashboard: React.FC = () => {
 
                   <div>
                     <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1.5">
+                      Severidad
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {SEVERIDADES_NOVEDAD.map((severidad) => (
+                        <button
+                          key={severidad}
+                          type="button"
+                          onClick={() => setInitialSeveridad(severidad)}
+                          className={`px-3 py-1.5 rounded-full border text-[11px] font-semibold ${
+                            initialSeveridad === severidad
+                              ? 'bg-brand-900 border-brand-900 text-white'
+                              : 'bg-white border-slate-300 text-slate-600'
+                          }`}
+                        >
+                          {severidad}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1.5">
                       Descripción obligatoria
                     </label>
                     <textarea
@@ -1208,6 +1243,28 @@ export const StudentDashboard: React.FC = () => {
                           }`}
                         >
                           {tipo}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1.5">
+                      Severidad
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {SEVERIDADES_NOVEDAD.map((severidad) => (
+                        <button
+                          key={severidad}
+                          type="button"
+                          onClick={() => setFinalSeveridad(severidad)}
+                          className={`px-3 py-1.5 rounded-full border text-[11px] font-semibold ${
+                            finalSeveridad === severidad
+                              ? 'bg-brand-900 border-brand-900 text-white'
+                              : 'bg-white border-slate-300 text-slate-600'
+                          }`}
+                        >
+                          {severidad}
                         </button>
                       ))}
                     </div>

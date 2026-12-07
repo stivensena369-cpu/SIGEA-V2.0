@@ -55,8 +55,22 @@ interface EstadoPaso {
 type FilaPlantilla = Record<string, string>;
 
 const ENCABEZADOS: Record<TipoPlantilla, string[]> = {
-  activos: ['Placa', 'Desc.', 'Atributos'],
+  activos: [
+    'R',
+    'Centro',
+    'Modelo',
+    'Consec.',
+    'Desc.',
+    'Descripción Actual',
+    'Tipo',
+    'Mod.',
+    'Placa',
+    'Atributos',
+    'Fecha Adquisición',
+    'Valor Ingreso',
+  ],
   programacion: [
+    'trimestre',
     'ficha',
     'documento_instructor',
     'nombre_instructor',
@@ -69,14 +83,43 @@ const ENCABEZADOS: Record<TipoPlantilla, string[]> = {
   ],
 };
 
+function fechaLocalActual(): string {
+  const fecha = new Date();
+  const mes = String(fecha.getMonth() + 1).padStart(2, '0');
+  const dia = String(fecha.getDate()).padStart(2, '0');
+  return `${fecha.getFullYear()}-${mes}-${dia}`;
+}
+
 const FILAS_EJEMPLO: Record<TipoPlantilla, (string | number)[][]> = {
   activos: [
-    ['EJEMPLO-0001', 'Monitor Dell Optiplex 7010 (EJEMPLO)', 'SERIAL-EJEMPLO-0001'],
-    ['EJEMPLO-0002', 'Teclado Lenovo ThinkPad (EJEMPLO)', 'SERIAL-EJEMPLO-0002'],
+    [
+      '1 (ejemplo)',
+      'Centro de Gestión de Mercados, Logística y TI (ejemplo)',
+      'Z4 G4T Workstation (ejemplo)',
+      '1 (ejemplo)',
+      'CPU (ejemplo)',
+      'Estación de trabajo para diseño (ejemplo)',
+      'Cómputo (ejemplo)',
+      '1 (ejemplo)',
+      '93031099901 (ejemplo)',
+      'MARCA:HP;SERIAL:MXL9499901;MODELO:Z4 G4T Workstation;OBSERVACIONES:Equipo de muestra para guía (ejemplo)',
+      '2024-01-15 (ejemplo)',
+      '12500000 (ejemplo)',
+    ],
   ],
   programacion: [
-    ['FICHA-EJEMPLO', 'DOCUMENTO-EJEMPLO', 'Carlos Instructor', 'AMBIENTE-EJEMPLO', 'Mañana', '2026-12-07', '08:00', '10:00', ''],
-    ['FICHA-EJEMPLO', 'DOCUMENTO-EJEMPLO', 'Carlos Instructor', 'AMBIENTE-EJEMPLO', 'Tarde', '2026-12-08', '14:00', '16:00', 'Competencia de ejemplo'],
+    [
+      'IV-2026 (ejemplo)',
+      '3171690',
+      '1000000002',
+      'Carlos Ramírez Pérez (ejemplo)',
+      '412',
+      'Tarde',
+      fechaLocalActual(),
+      '00:00',
+      '23:59',
+      'Producción de contenidos multimedia interactivos (ejemplo)',
+    ],
   ],
 };
 
@@ -136,7 +179,7 @@ function valorCelda(fila: FilaPlantilla | undefined, claves: string[]): string {
     const valor = fila[clave];
     if (valor === undefined || valor === null) continue;
 
-    const texto = String(valor).trim();
+    const texto = limpiarSufijoEjemplo(String(valor));
     if (texto !== '') return texto;
   }
 
@@ -144,7 +187,13 @@ function valorCelda(fila: FilaPlantilla | undefined, claves: string[]): string {
 }
 
 function normalizarTexto(valor?: string | null): string {
-  return (valor ?? '').trim();
+  return limpiarSufijoEjemplo(valor ?? '');
+}
+
+function limpiarSufijoEjemplo(valor: string): string {
+  return valor
+    .replace(/\s*\((?:ejemplo|dato de ejemplo)\)\s*$/i, '')
+    .trim();
 }
 
 function normalizarComparacion(valor?: string | null): string {
@@ -165,12 +214,54 @@ function normalizarTipo(valor?: string | null): string {
 }
 
 function tipoDesdeDescripcion(descripcion?: string | null): string {
-  const valor = normalizarTipo(descripcion);
-  if (valor.includes('teclado')) return 'teclado';
-  if (valor.includes('mouse') || valor.includes('raton')) return 'mouse';
-  if (valor.includes('torre') || valor.includes('cpu')) return 'torre';
-  if (valor.includes('monitor')) return 'monitor';
+  const valor = normalizarComparacion(descripcion);
+  if (valor.includes('CPU INTEGRADA CON MONITOR')) return 'all_in_one';
+  if (/\bCPU\b/.test(valor) || valor.includes('TORRE')) return 'torre';
+  if (valor.includes('TECLADO')) return 'teclado';
+  if (valor.includes('MOUSE') || valor.includes('RATON')) return 'mouse';
+  if (valor.includes('MONITOR')) return 'monitor';
+  if (valor.includes('SILLA')) return 'silla';
+  if (valor.includes('MUEBLE')) return 'mueble';
+  if (valor.includes('TELEVISOR')) return 'televisor';
+  if (valor.includes('TABLERO')) return 'tablero';
   return '';
+}
+
+function tipoActivoDesdeCampos(descripcion: string, tipo: string): string {
+  const desdeDescripcion = tipoDesdeDescripcion(descripcion);
+  if (desdeDescripcion) return desdeDescripcion;
+
+  const valor = normalizarTipo(tipo).replace(/\s+/g, '_');
+  const tipos = new Set([
+    'monitor',
+    'teclado',
+    'mouse',
+    'raton',
+    'torre',
+    'cpu',
+    'all_in_one',
+    'silla',
+    'mueble',
+    'televisor',
+    'tablero',
+  ]);
+  if (valor === 'raton') return 'mouse';
+  if (valor === 'cpu') return 'torre';
+  return tipos.has(valor) ? valor : '';
+}
+
+function valorAtributo(atributos: string, clave: string): string {
+  const coincidencia = atributos.match(
+    new RegExp(`(?:^|[;,])\\s*${clave}\\s*:\\s*([^;,]+)`, 'i'),
+  );
+  return coincidencia ? limpiarSufijoEjemplo(coincidencia[1]) : '';
+}
+
+function ambienteDesdeAtributos(atributos: string): string {
+  const coincidencia = atributos.match(
+    /\bAMBIENTE\s*[:#-]?\s*([A-Z0-9][A-Z0-9_-]*)/i,
+  );
+  return coincidencia?.[1] ?? '';
 }
 
 // Separa la marca y el modelo a partir de la descripcion del activo (ej. "Monitor Dell Optiplex 7010").
@@ -216,21 +307,47 @@ async function abrirWorkbook(file: File): Promise<XLSX.WorkBook> {
     : XLSX.read(await file.arrayBuffer(), { type: 'array' });
 }
 
-async function leerFilasArchivo(file: File): Promise<FilaPlantilla[]> {
+async function leerFilasArchivo(
+  file: File,
+  clave: Exclude<ClavePaso, 'aprendices'>,
+): Promise<FilaPlantilla[]> {
   const workbook = await abrirWorkbook(file);
   const matriz = leerMatrizArchivo(workbook);
 
   if (matriz.length === 0) return [];
 
-  const headers = (matriz[0] ?? []).map((celda) => String(celda ?? '').trim());
+  const normalizarEncabezado = (celda: unknown) =>
+    normalizarComparacion(String(celda ?? '')).replace(/[^A-Z0-9]+/g, ' ').trim();
+  const indiceEncabezado = matriz.findIndex((fila) => {
+    const encabezados = (fila ?? []).map(normalizarEncabezado);
+    if (clave === 'activos') {
+      return encabezados.includes('PLACA') &&
+        encabezados.some((encabezado) => encabezado === 'DESC' || encabezado === 'DESCRIPCION');
+    }
+
+    return encabezados.includes('FICHA') &&
+      encabezados.includes('DOCUMENTO INSTRUCTOR');
+  });
+
+  if (indiceEncabezado < 0) {
+    throw new Error(
+      clave === 'activos'
+        ? 'No se encontró la fila de encabezados del SENA con las columnas "Placa" y "Desc.".'
+        : 'No se encontró la fila de encabezados de programación con las columnas "ficha" y "documento_instructor".',
+    );
+  }
+
+  const headers = (matriz[indiceEncabezado] ?? []).map((celda) =>
+    limpiarSufijoEjemplo(String(celda ?? '')),
+  );
   const filas: FilaPlantilla[] = [];
 
-  for (let indice = 1; indice < matriz.length; indice += 1) {
+  for (let indice = indiceEncabezado + 1; indice < matriz.length; indice += 1) {
     const celdas = matriz[indice] ?? [];
     const fila: FilaPlantilla = {};
 
     headers.forEach((header, posicion) => {
-      const valor = String(celdas[posicion] ?? '').trim();
+      const valor = limpiarSufijoEjemplo(String(celdas[posicion] ?? ''));
       if (header !== '') {
         fila[header] = valor;
       }
@@ -269,7 +386,7 @@ async function leerReporteSofiaPlus(
     const fila = matriz[indice] ?? [];
 
     for (let posicion = 0; posicion < fila.length; posicion += 1) {
-      const celda = String(fila[posicion] ?? '').trim();
+      const celda = limpiarSufijoEjemplo(String(fila[posicion] ?? ''));
       if (!/ficha\s+de\s+caracterizaci[oó]n\s*:/i.test(celda)) continue;
 
       const candidatos = [
@@ -353,11 +470,11 @@ async function leerReporteSofiaPlus(
 
   for (let indice = indiceEncabezado + 1; indice < matriz.length; indice += 1) {
     const fila = matriz[indice] ?? [];
-    const documento = String(fila[columnaDocumento] ?? '').trim();
-    const nombres = String(fila[columnaNombres] ?? '').trim();
-    const apellidos = String(fila[columnaApellidos] ?? '').trim();
-    const email = String(fila[columnaEmail] ?? '').trim();
-    const estado = String(fila[columnaEstado] ?? '').trim();
+    const documento = limpiarSufijoEjemplo(String(fila[columnaDocumento] ?? ''));
+    const nombres = limpiarSufijoEjemplo(String(fila[columnaNombres] ?? ''));
+    const apellidos = limpiarSufijoEjemplo(String(fila[columnaApellidos] ?? ''));
+    const email = limpiarSufijoEjemplo(String(fila[columnaEmail] ?? ''));
+    const estado = limpiarSufijoEjemplo(String(fila[columnaEstado] ?? ''));
 
     if (!documento && !nombres && !apellidos && !email && !estado) continue;
 
@@ -393,14 +510,32 @@ async function leerReporteSofiaPlus(
 
 function aRegistroActivo(fila: FilaPlantilla) {
   const placa = valorCelda(fila, ['Placa', 'placa', 'codigo_barras', 'codigo', 'Código']);
-  const tipo = normalizarTipo(
-    valorCelda(fila, ['Tipo', 'tipo', 'componente', 'Componente']) ||
-      tipoDesdeDescripcion(valorCelda(fila, ['Desc.', 'desc', 'descripcion'])),
+  const descripcion = valorCelda(fila, [
+    'Desc.',
+    'desc',
+    'Descripción Actual',
+    'descripcion',
+  ]);
+  const atributos = valorCelda(fila, ['Atributos', 'atributos']);
+  const tipo = tipoActivoDesdeCampos(
+    descripcion,
+    valorCelda(fila, ['Tipo', 'tipo', 'componente', 'Componente']),
   );
-  const descripcionMarcaModelo = descomponerDescripcion(valorCelda(fila, ['Desc.', 'desc', 'descripcion']));
-  const marca = normalizarTexto(valorCelda(fila, ['Marca', 'marca', 'fabricante', 'Fabricante'])) || descripcionMarcaModelo.marca || undefined;
-  const modelo = normalizarTexto(valorCelda(fila, ['Modelo', 'modelo'])) || descripcionMarcaModelo.modelo || undefined;
-  const serial = valorCelda(fila, ['Serial', 'serial', 'Atributos', 'atributos', 'SN', 'sn']) || null;
+  const descripcionMarcaModelo = descomponerDescripcion(descripcion);
+  const marca =
+    valorCelda(fila, ['Marca', 'marca', 'fabricante', 'Fabricante']) ||
+    valorAtributo(atributos, 'MARCA') ||
+    descripcionMarcaModelo.marca ||
+    undefined;
+  const modelo =
+    valorCelda(fila, ['Modelo', 'modelo']) ||
+    valorAtributo(atributos, 'MODELO') ||
+    descripcionMarcaModelo.modelo ||
+    undefined;
+  const serial =
+    valorCelda(fila, ['Serial', 'serial', 'SN', 'sn']) ||
+    valorAtributo(atributos, 'SERIAL') ||
+    null;
 
   return {
     codigo_barras: placa,
@@ -408,7 +543,10 @@ function aRegistroActivo(fila: FilaPlantilla) {
     marca: marca || null,
     modelo: modelo || null,
     serial,
-    ambiente: valorCelda(fila, ['Ambiente', 'ambiente', 'codigo_ambiente', 'Codigo Ambiente', 'Código Ambiente']),
+    ambiente:
+      valorCelda(fila, ['Ambiente', 'ambiente', 'codigo_ambiente', 'Codigo Ambiente', 'Código Ambiente']) ||
+      ambienteDesdeAtributos(atributos) ||
+      '412',
   };
 }
 
@@ -429,6 +567,7 @@ function aRegistroAprendiz(fila: FilaPlantilla) {
 
 function aRegistroProgramacion(fila: FilaPlantilla) {
   return {
+    trimestre: valorCelda(fila, ['trimestre', 'Trimestre']),
     ficha: valorCelda(fila, ['ficha', 'Ficha', 'codigo_ficha', 'Codigo Ficha']),
     documento_instructor: valorCelda(
       fila,
@@ -496,7 +635,7 @@ export const ImportacionMasivaView: React.FC = () => {
         const { filas, meta } = await leerReporteSofiaPlus(file);
         actualizarPaso(clave, { filas, metaSofia: meta });
       } else {
-        const filas = await leerFilasArchivo(file);
+        const filas = await leerFilasArchivo(file, clave);
         actualizarPaso(clave, { filas });
       }
     } catch (error) {
@@ -617,6 +756,11 @@ export const ImportacionMasivaView: React.FC = () => {
           {plural === 'clases' ? 'Procesadas' : 'Procesados'}: <strong>{resultado.procesados}</strong> ·{' '}
           {plural === 'clases' ? 'Omitidas' : 'Omitidos'}: <strong>{resultado.omitidos}</strong>
         </p>
+        {plural === 'aprendices' && resultado.procesados > 0 ? (
+          <p className="text-xs font-semibold text-emerald-800">
+            Cuentas creadas/actualizadas. Contraseña inicial: número de documento del aprendiz.
+          </p>
+        ) : null}
         {resultado.detalles?.length ? (
           <ul className="text-[11px] text-emerald-700 space-y-1">
             {resultado.detalles.map((detalle) => (
@@ -657,8 +801,8 @@ export const ImportacionMasivaView: React.FC = () => {
           <div>
             <p className="text-xs font-bold text-teal-900">Archivo de ejemplo</p>
             <p className="text-[11px] text-teal-800 mt-1">
-              Incluye dos filas ficticias marcadas como <strong>EJEMPLO</strong> para mostrar qué
-              formato escribir en cada columna.
+              Incluye una fila de referencia marcada con <strong>(ejemplo)</strong> para mostrar el
+              formato de cada columna.
             </p>
           </div>
         </div>

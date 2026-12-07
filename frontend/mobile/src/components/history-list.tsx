@@ -215,6 +215,43 @@ export function HistoryList({
                 </View>
               </View>
 
+              {registro.novedades_reportadas?.length ? (
+                <View style={styles.equipmentBlock}>
+                  <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>
+                    Novedades reportadas
+                  </Text>
+                  {registro.novedades_reportadas.map((novedad) => (
+                    <View
+                      key={novedad.id_novedad}
+                      style={[
+                        styles.novedad,
+                        {
+                          backgroundColor: theme.warningSoft,
+                          borderColor: theme.warningBorder,
+                        },
+                      ]}>
+                      <Text style={[styles.novedadTitle, { color: theme.text }]}>
+                        {novedad.activo.tipo} · {novedad.activo.codigo_barras}
+                        {' · '}
+                        {novedad.tipo_novedad ?? 'Novedad'}
+                      </Text>
+                      <Text style={[styles.novedadDetail, { color: theme.textSecondary }]}>
+                        {novedad.severidad ?? 'Sin severidad'} ·{' '}
+                        {novedad.estado_novedad ?? 'Estado no definido'}
+                      </Text>
+                      <Text style={[styles.novedadDetail, { color: theme.textSecondary }]}>
+                        {novedad.descripcion}
+                      </Text>
+                      {novedad.fecha_reporte ? (
+                        <Text style={[styles.novedadDate, { color: theme.textMuted }]}>
+                          {formatearFechaHora(novedad.fecha_reporte)}
+                        </Text>
+                      ) : null}
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+
               <View style={[styles.footer, { borderColor: theme.border }]}>
                 <View style={styles.footerColumn}>
                   <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>
@@ -369,6 +406,25 @@ const styles = StyleSheet.create({
   },
   equipmentBlock: {
     gap: 5,
+  },
+  novedad: {
+    borderWidth: 1,
+    borderRadius: 9,
+    padding: Spacing.two,
+    gap: 3,
+  },
+  novedadTitle: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  novedadDetail: {
+    fontSize: 10,
+    lineHeight: 15,
+    fontWeight: '600',
+  },
+  novedadDate: {
+    fontSize: 9,
+    fontWeight: '600',
   },
   sectionLabel: {
     fontSize: 9,

@@ -3,7 +3,17 @@ import { activoRepository } from '../repository/activo.repository';
 import { AppError } from '../middlewares/errorHandler';
 import { Prisma } from '@prisma/client';
 
-const TIPOS_VALIDOS = new Set(['monitor', 'teclado', 'mouse', 'torre']);
+const TIPOS_VALIDOS = new Set([
+  'monitor',
+  'teclado',
+  'mouse',
+  'torre',
+  'all_in_one',
+  'silla',
+  'mueble',
+  'televisor',
+  'tablero',
+]);
 
 export class ActivoService {
   
@@ -63,7 +73,7 @@ export class ActivoService {
 
       if (!tipoEsperado) {
         throw new AppError(
-          'El tipo de componente solicitado no es válido. Usa monitor, teclado, mouse o torre.',
+          'El tipo de activo solicitado no es válido.',
           400,
         );
       }
@@ -116,10 +126,12 @@ export class ActivoService {
       .trim()
       .toLowerCase()
       .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '');
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, '_');
 
     if (valor === 'raton') return 'mouse';
     if (valor === 'cpu') return 'torre';
+    if (valor === 'cpu_integrada_con_monitor') return 'all_in_one';
 
     return TIPOS_VALIDOS.has(valor) ? valor : null;
   }
@@ -129,6 +141,11 @@ export class ActivoService {
     if (tipo === 'teclado') return 'teclado';
     if (tipo === 'mouse') return 'mouse';
     if (tipo === 'torre') return 'torre';
+    if (tipo === 'all_in_one') return 'equipo todo en uno';
+    if (tipo === 'silla') return 'silla';
+    if (tipo === 'mueble') return 'mueble';
+    if (tipo === 'televisor') return 'televisor';
+    if (tipo === 'tablero') return 'tablero';
     return 'activo';
   }
 }

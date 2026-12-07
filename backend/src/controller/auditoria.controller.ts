@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { responderErrorControlador } from '../middlewares/errorHandler';
 import { auditoriaService } from '../service/auditoria.service';
 
 export class AuditoriaController {
@@ -12,11 +13,13 @@ export class AuditoriaController {
         message: 'Evento auditado correctamente',
         data: evento
       });
-    } catch (error: any) {
-      return res.status(400).json({
-        success: false,
-        message: error.message
-      });
+    } catch (error) {
+      return responderErrorControlador(
+        res,
+        error,
+        'No fue posible registrar el evento de auditoría.',
+        400,
+      );
     }
   }
 
@@ -28,11 +31,12 @@ export class AuditoriaController {
         success: true,
         data: historial
       });
-    } catch (error: any) {
-      return res.status(500).json({
-        success: false,
-        message: error.message
-      });
+    } catch (error) {
+      return responderErrorControlador(
+        res,
+        error,
+        'No fue posible obtener la bitácora de auditoría.',
+      );
     }
   }
 }

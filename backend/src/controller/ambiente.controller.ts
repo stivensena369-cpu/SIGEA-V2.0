@@ -1,5 +1,6 @@
 // backend/src/controller/ambiente.controller.ts
 import { Request, Response } from 'express';
+import { responderErrorControlador } from '../middlewares/errorHandler';
 import { ambienteService } from '../service/ambiente.service';
 
 export class AmbienteController {
@@ -13,11 +14,8 @@ export class AmbienteController {
         message: 'Ambiente registrado exitosamente',
         data: nuevoAmbiente
       });
-    } catch (error: any) {
-      return res.status(400).json({
-        success: false,
-        message: error.message || 'Error al registrar el ambiente'
-      });
+    } catch (error) {
+      return responderErrorControlador(res, error, 'No fue posible registrar el ambiente.', 400);
     }
   }
 
@@ -29,11 +27,8 @@ export class AmbienteController {
         success: true,
         data: ambientes
       });
-    } catch (error: any) {
-      return res.status(500).json({
-        success: false,
-        message: error.message || 'Error al obtener los ambientes'
-      });
+    } catch (error) {
+      return responderErrorControlador(res, error, 'No fue posible obtener los ambientes.');
     }
   }
 
@@ -46,11 +41,8 @@ export class AmbienteController {
         success: true,
         data: ambiente
       });
-    } catch (error: any) {
-      return res.status(404).json({
-        success: false,
-        message: error.message
-      });
+    } catch (error) {
+      return responderErrorControlador(res, error, 'No se encontró el ambiente.', 404);
     }
   }
 
@@ -64,11 +56,8 @@ export class AmbienteController {
         message: 'Ambiente actualizado exitosamente',
         data: ambienteActualizado
       });
-    } catch (error: any) {
-      return res.status(400).json({
-        success: false,
-        message: error.message
-      });
+    } catch (error) {
+      return responderErrorControlador(res, error, 'No fue posible actualizar el ambiente.', 400);
     }
   }
 
@@ -81,11 +70,8 @@ export class AmbienteController {
         success: true,
         message: 'Ambiente eliminado exitosamente'
       });
-    } catch (error: any) {
-      return res.status(404).json({
-        success: false,
-        message: error.message
-      });
+    } catch (error) {
+      return responderErrorControlador(res, error, 'No se encontró el ambiente.', 404);
     }
   }
 }

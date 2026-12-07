@@ -1,6 +1,6 @@
 // backend/src/controller/registro_uso.controller.ts
 import { Request, Response } from 'express';
-import { AppError } from '../middlewares/errorHandler';
+import { responderErrorControlador } from '../middlewares/errorHandler';
 import { registroUsoService } from '../service/registro_uso.service';
 
 export class RegistroUsoController {
@@ -34,8 +34,13 @@ export class RegistroUsoController {
         message: 'Puesto de trabajo registrado exitosamente',
         data,
       });
-    } catch (error: any) {
-      return this.responderError(res, error, 'Error al registrar el puesto de trabajo');
+    } catch (error) {
+      return responderErrorControlador(
+        res,
+        error,
+        'No fue posible registrar el puesto de trabajo.',
+        400,
+      );
     }
   }
 
@@ -63,8 +68,13 @@ export class RegistroUsoController {
         message: 'Puesto de trabajo finalizado exitosamente',
         data,
       });
-    } catch (error: any) {
-      return this.responderError(res, error, 'Error al finalizar el puesto de trabajo');
+    } catch (error) {
+      return responderErrorControlador(
+        res,
+        error,
+        'No fue posible finalizar el puesto de trabajo.',
+        400,
+      );
     }
   }
 
@@ -90,22 +100,64 @@ export class RegistroUsoController {
         success: true,
         data,
       });
-    } catch (error: any) {
-      return this.responderError(res, error, 'Error al obtener el historial de uso');
+    } catch (error) {
+      return responderErrorControlador(
+        res,
+        error,
+        'No fue posible obtener el historial de uso.',
+      );
     }
   }
 
-  /**
-   * Conserva el código HTTP definido por AppError en la capa service.
-   */
-  private responderError(res: Response, error: any, mensajePorDefecto: string) {
-    const statusCode = error instanceof AppError ? error.statusCode : 500;
+  async listarNovedades(req: Request, res: Response) {
+    try {
+      if (!req.user) {
+        return res.status(401).json({
+          success: false,
+          message: 'Usuario no autenticado',
+        });
+      }
 
-    return res.status(statusCode).json({
-      success: false,
-      message: error.message || mensajePorDefecto,
-    });
+      const data = await registroUsoService.obtenerNovedades(
+        req.user.id_usuario,
+        req.user.rol,
+      );
+      return res.status(200).json({ success: true, data });
+    } catch (error) {
+      return responderErrorControlador(
+        res,
+        error,
+        'No fue posible obtener las novedades reportadas.',
+      );
+    }
   }
+
+  async actualizarEstadoNovedad(req: Request, res: Response) {
+    try {
+      const id = Number(req.params.id);
+      const { estado_novedad } = req.body ?? {};
+      const data = await registroUsoService.actualizarEstadoNovedad(
+        id,
+        estado_novedad,
+      );
+      return res.status(200).json({
+        success: true,
+        message: 'Estado de la novedad actualizado correctamente.',
+        data: {
+          id_novedad: data.id_novedad,
+          estado_novedad: data.estado_novedad,
+        },
+      });
+    } catch (error) {
+      return responderErrorControlador(
+        res,
+        error,
+        'No fue posible actualizar el estado de la novedad.',
+        400,
+      );
+    }
+  }
+
 }
 
 export const registroUsoController = new RegistroUsoController();

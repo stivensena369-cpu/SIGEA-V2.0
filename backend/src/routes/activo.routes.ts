@@ -1,13 +1,27 @@
 // backend/src/routes/activo.routes.ts
 import { Router } from 'express';
 import { activoController } from '../controller/activo.controller';
-import { verifyToken } from '../middlewares/auth.middleware';
+import { registroUsoController } from '../controller/registro_uso.controller';
+import { requireRole, verifyToken } from '../middlewares/auth.middleware';
 
 const router = Router();
 
 // Validación inmediata del código de barras antes de vincularlo a un puesto.
 router.get('/validar/:codigo', verifyToken, (req, res) =>
   activoController.validarCodigo(req, res),
+);
+
+router.get(
+  '/novedades',
+  verifyToken,
+  requireRole(['administrador', 'instructor']),
+  (req, res) => registroUsoController.listarNovedades(req, res),
+);
+router.patch(
+  '/novedades/:id/estado',
+  verifyToken,
+  requireRole(['administrador']),
+  (req, res) => registroUsoController.actualizarEstadoNovedad(req, res),
 );
 
 // Definición de endpoints HTTP para la entidad Activo

@@ -3,6 +3,7 @@ import { useSigea } from '../../context/SigeaContext';
 import {
   Activo,
   Ambiente,
+  NovedadActivo,
   RegistroAuditoria,
   RegistroUso,
   esActivoDisponible,
@@ -16,6 +17,8 @@ import {
   getAmbientes,
   getAuditoria,
   getHistorialRegistros,
+  getNovedades,
+  actualizarEstadoNovedad,
 } from '../../services/api';
 import {
   formatearDuracion,
@@ -55,17 +58,21 @@ import {
 type TabAdmin =
   | 'resumen'
   | 'historial'
+  | 'novedades'
   | 'auditoria'
   | 'activos'
   | 'ambientes'
   | 'instructores'
   | 'importacion';
 
+const ESTADOS_NOVEDAD = ['Abierta', 'En Revisión', 'Resuelta'];
+
 interface DatosAdmin {
   activos: Activo[];
   ambientes: Ambiente[];
   auditoria: RegistroAuditoria[];
   historial: RegistroUso[];
+  novedades: NovedadActivo[];
 }
 
 const DATOS_VACIOS: DatosAdmin = {
@@ -73,6 +80,7 @@ const DATOS_VACIOS: DatosAdmin = {
   ambientes: [],
   auditoria: [],
   historial: [],
+  novedades: [],
 };
 
 function IconoEquipo({ tipo }: { tipo?: string | null }) {
@@ -124,6 +132,7 @@ export const AdminDashboard: React.FC = () => {
   const [cargando, setCargando] = useState(true);
   const [errores, setErrores] = useState<string[]>([]);
   const [selectedBadgeAsset, setSelectedBadgeAsset] = useState<Activo | null>(null);
+  const [actualizandoNovedad, setActualizandoNovedad] = useState<number | null>(null);
 
   const [busquedaActivo, setBusquedaActivo] = useState('');
   const [filtroTipo, setFiltroTipo] = useState('todos');
@@ -141,9 +150,10 @@ export const AdminDashboard: React.FC = () => {
       getAmbientes(),
       getAuditoria(),
       getHistorialRegistros(),
+      getNovedades(),
     ]);
 
-    const [activosRes, ambientesRes, auditoriaRes, historialRes] = resultados;
+    const [activosRes, ambientesRes, auditoriaRes, historialRes, novedadesRes] = resultados;
     const mensajes: string[] = [];
 
     const siguiente: DatosAdmin = { ...DATOS_VACIOS };
@@ -170,6 +180,12 @@ export const AdminDashboard: React.FC = () => {
       siguiente.historial = historialRes.value.data;
     } else {
       mensajes.push(`Historial: ${getErrorMessage(historialRes.reason)}`);
+    }
+
+    if (novedadesRes.status === 'fulfilled') {
+      siguiente.novedades = novedadesRes.value.data;
+    } else {
+      mensajes.push(`Novedades: ${getErrorMessage(novedadesRes.reason)}`);
     }
 
     setDatos(siguiente);
@@ -314,11 +330,32 @@ export const AdminDashboard: React.FC = () => {
     );
   }, [busquedaAuditoria, datos.auditoria]);
 
+  const cambiarEstadoNovedad = async (id: number, estado_novedad: string) => {
+    setActualizandoNovedad(id);
+    try {
+      await actualizarEstadoNovedad(id, estado_novedad);
+      setDatos((prev) => ({
+        ...prev,
+        novedades: prev.novedades.map((novedad) =>
+          novedad.id_novedad === id ? { ...novedad, estado_novedad } : novedad,
+        ),
+      }));
+    } catch (error) {
+      setErrores((prev) => [
+        ...prev,
+        `No fue posible actualizar la novedad: ${getErrorMessage(error)}`,
+      ]);
+    } finally {
+      setActualizandoNovedad(null);
+    }
+  };
+
   if (!currentUser) return null;
 
   const tabs: Array<{ id: TabAdmin; etiqueta: string; icono: React.ReactNode; total?: number }> = [
     { id: 'resumen', etiqueta: 'Resumen General', icono: <Shield className="w-4 h-4" /> },
     { id: 'historial', etiqueta: 'Historial Global', icono: <History className="w-4 h-4" />, total: datos.historial.length },
+    { id: 'novedades', etiqueta: 'Reportes y Novedades', icono: <ClipboardList className="w-4 h-4" />, total: datos.novedades.length },
     { id: 'auditoria', etiqueta: 'Auditoría', icono: <Activity className="w-4 h-4" />, total: datos.auditoria.length },
     { id: 'activos', etiqueta: 'Activos', icono: <Laptop className="w-4 h-4" />, total: datos.activos.length },
     { id: 'ambientes', etiqueta: 'Ambientes', icono: <MapPin className="w-4 h-4" />, total: datos.ambientes.length },
@@ -671,6 +708,110 @@ export const AdminDashboard: React.FC = () => {
                         >
                           {registro.fecha_hora_fin ? 'Finalizado' : 'En uso'}
                         </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'novedades' && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6">
+          <div className="mb-4">
+            <h3 className="text-base font-bold text-slate-900">Reportes y Novedades</h3>
+            <p className="text-xs text-slate-500 mt-1">
+              Incidentes reportados en los activos, ordenados del más reciente al más antiguo.
+            </p>
+          </div>
+          {cargando ? (
+            <div className="space-y-2 animate-pulse">
+              {[1, 2, 3].map((item) => (
+                <div key={item} className="h-14 bg-slate-100 rounded-xl" />
+              ))}
+            </div>
+          ) : datos.novedades.length === 0 ? (
+            <div className="py-12 text-center text-xs text-slate-400">
+              No hay novedades reportadas.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1150px] text-left text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+                    <th className="py-3 px-3">Fecha</th>
+                    <th className="py-3 px-3">Activo</th>
+                    <th className="py-3 px-3">Tipo de falla</th>
+                    <th className="py-3 px-3">Severidad</th>
+                    <th className="py-3 px-3">Descripción detallada</th>
+                    <th className="py-3 px-3">Reportado por</th>
+                    <th className="py-3 px-3">Clase / Ambiente</th>
+                    <th className="py-3 px-3">Estado</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {datos.novedades.map((novedad) => (
+                    <tr key={novedad.id_novedad} className="align-top hover:bg-slate-50">
+                      <td className="py-3 px-3 text-slate-600">
+                        {novedad.fecha_reporte
+                          ? formatearFechaHora(novedad.fecha_reporte)
+                          : 'Sin fecha'}
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="font-bold text-slate-900">
+                          {novedad.activo.codigo_barras}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          {etiquetaTipoActivo(novedad.activo.tipo)} · {novedad.activo.descripcion}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 font-semibold text-slate-800">
+                        {novedad.tipo_novedad ?? 'Sin tipo'}
+                      </td>
+                      <td className="py-3 px-3">
+                        <span className="rounded-full bg-amber-100 px-2 py-1 text-[10px] font-bold text-amber-800">
+                          {novedad.severidad ?? 'Sin severidad'}
+                        </span>
+                      </td>
+                      <td className="max-w-[280px] whitespace-normal py-3 px-3 text-slate-700">
+                        {novedad.descripcion}
+                      </td>
+                      <td className="py-3 px-3 text-slate-700">
+                        <div className="font-semibold">
+                          {nombreCompleto(novedad.usuario)}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          Doc. {novedad.usuario.documento} ·{' '}
+                          {novedad.rol_reportante ?? 'Rol no definido'}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-slate-600">
+                        <div>Ficha {novedad.clase_formacion?.ficha.codigo ?? 'N/D'}</div>
+                        <div className="text-[10px]">
+                          {novedad.clase_formacion?.ambiente.nombre ?? 'Ambiente N/D'}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <select
+                          aria-label={`Estado del reporte ${novedad.id_novedad}`}
+                          value={novedad.estado_novedad ?? 'Abierta'}
+                          disabled={actualizandoNovedad === novedad.id_novedad}
+                          onChange={(event) =>
+                            void cambiarEstadoNovedad(
+                              novedad.id_novedad,
+                              event.target.value,
+                            )
+                          }
+                          className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 disabled:opacity-60"
+                        >
+                          {ESTADOS_NOVEDAD.map((estado) => (
+                            <option key={estado} value={estado}>
+                              {estado}
+                            </option>
+                          ))}
+                        </select>
                       </td>
                     </tr>
                   ))}

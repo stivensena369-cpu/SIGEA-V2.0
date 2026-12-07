@@ -112,6 +112,37 @@ export interface RegistroUso {
   usuario: Usuario;
   clase_formacion: ClaseFormacionResumen;
   registro_uso_activo: RegistroUsoActivo[];
+  novedades_reportadas?: NovedadHistorial[];
+}
+
+export interface NovedadHistorial {
+  id_novedad: number;
+  tipo_novedad: string | null;
+  severidad: string | null;
+  descripcion: string;
+  estado_novedad: string | null;
+  fecha_reporte: string | null;
+  activo: Pick<Activo, 'id_activo' | 'codigo_barras' | 'tipo'>;
+}
+
+export interface NovedadActivo {
+  id_novedad: number;
+  tipo_novedad: string | null;
+  severidad: string | null;
+  descripcion: string;
+  estado_novedad: string | null;
+  fecha_reporte: string | null;
+  activo: Activo & {
+    descripcion: string;
+    ambiente: Ambiente | null;
+  };
+  clase_formacion: {
+    id_clase: number;
+    ambiente: Pick<Ambiente, 'nombre' | 'codigo'>;
+    ficha: Pick<Ficha, 'codigo'>;
+  } | null;
+  usuario: Pick<Usuario, 'nombres' | 'apellidos' | 'documento'>;
+  rol_reportante: string | null;
 }
 
 export interface RegistroAuditoria {
@@ -156,6 +187,7 @@ export interface ComponentePuesto {
 export interface NovedadReporte {
   codigo_barras: string;
   tipo_novedad: string;
+  severidad: string;
   descripcion: string;
 }
 

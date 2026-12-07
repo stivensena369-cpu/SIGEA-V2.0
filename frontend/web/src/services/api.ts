@@ -4,6 +4,7 @@ import type {
   ApiEnvelope,
   ClaseActiva,
   LoginData,
+  NovedadActivo,
   RegistroAuditoria,
   RegistroUso,
   ReportePuesto,
@@ -201,6 +202,25 @@ export function finalizarPuestoUso(
 /** GET /api/registros-uso/historial */
 export function getHistorialRegistros(): Promise<ApiEnvelope<RegistroUso[]>> {
   return apiFetch<RegistroUso[]>('/registros-uso/historial');
+}
+
+/** GET /api/activos/novedades */
+export function getNovedades(): Promise<ApiEnvelope<NovedadActivo[]>> {
+  return apiFetch<NovedadActivo[]>('/activos/novedades');
+}
+
+/** PATCH /api/activos/novedades/:id/estado */
+export function actualizarEstadoNovedad(
+  id: number,
+  estado_novedad: string,
+): Promise<ApiEnvelope<{ id_novedad: number; estado_novedad: string }>> {
+  return apiFetch<{ id_novedad: number; estado_novedad: string }>(
+    `/activos/novedades/${id}/estado`,
+    {
+    method: 'PATCH',
+    body: JSON.stringify({ estado_novedad }),
+    },
+  );
 }
 
 /** GET /api/activos */

@@ -61,7 +61,14 @@ const SLOT_TORRE: ComponentePuesto = {
   descripcion: 'Unidad central del computador',
 };
 
-const TIPOS_NOVEDAD = ['Funcional', 'Físico', 'Eléctrico', 'Otro'];
+const TIPOS_NOVEDAD = [
+  'Fallo Físico',
+  'Fallo Eléctrico',
+  'Falta Accesorio',
+  'Desgaste',
+  'Otro',
+];
+const SEVERIDADES_NOVEDAD = ['Baja', 'Media', 'Alta', 'Crítica'];
 
 function iconoComponente(tipo: TipoComponente): MciName {
   if (tipo === 'teclado') return 'keyboard-outline';
@@ -103,7 +110,8 @@ export function AprendizDashboard() {
   );
   const [initialNovedadTipo, setInitialNovedadTipo] =
     useState<TipoComponente>('monitor');
-  const [initialTipoNovedad, setInitialTipoNovedad] = useState('Funcional');
+  const [initialTipoNovedad, setInitialTipoNovedad] = useState('Fallo Físico');
+  const [initialSeveridad, setInitialSeveridad] = useState('Media');
   const [initialDescripcion, setInitialDescripcion] = useState('');
 
   // Reporte final de entrega antes de cerrar el registro.
@@ -112,7 +120,8 @@ export function AprendizDashboard() {
     'Operativo',
   );
   const [finalNovedadCodigo, setFinalNovedadCodigo] = useState('');
-  const [finalTipoNovedad, setFinalTipoNovedad] = useState('Funcional');
+  const [finalTipoNovedad, setFinalTipoNovedad] = useState('Fallo Físico');
+  const [finalSeveridad, setFinalSeveridad] = useState('Media');
   const [finalDescripcion, setFinalDescripcion] = useState('');
 
   const avisar = useCallback((tone: FeedbackTone, message: string) => {
@@ -321,7 +330,8 @@ export function AprendizDashboard() {
   const abrirReporteInicial = () => {
     setInitialEstado('Operativo');
     setInitialNovedadTipo(slots[0]?.tipo ?? 'monitor');
-    setInitialTipoNovedad('Funcional');
+    setInitialTipoNovedad('Fallo Físico');
+    setInitialSeveridad('Media');
     setInitialDescripcion('');
     setShowInitialModal(true);
   };
@@ -346,6 +356,7 @@ export function AprendizDashboard() {
           {
             codigo_barras: codigo,
             tipo_novedad: initialTipoNovedad,
+            severidad: initialSeveridad,
             descripcion: initialDescripcion.trim(),
           },
         ],
@@ -378,7 +389,8 @@ export function AprendizDashboard() {
     if (!registroActivo) return;
 
     setFinalEstado('Operativo');
-    setFinalTipoNovedad('Funcional');
+    setFinalTipoNovedad('Fallo Físico');
+    setFinalSeveridad('Media');
     setFinalDescripcion('');
     setFinalNovedadCodigo(
       registroActivo.registro_uso_activo[0]?.activo.codigo_barras ?? '',
@@ -406,6 +418,7 @@ export function AprendizDashboard() {
           {
             codigo_barras: finalNovedadCodigo,
             tipo_novedad: finalTipoNovedad,
+            severidad: finalSeveridad,
             descripcion: finalDescripcion.trim(),
           },
         ],
@@ -1293,6 +1306,40 @@ export function AprendizDashboard() {
                 </View>
 
                 <Text style={[styles.modalLabel, { color: theme.textSecondary }]}>
+                  Severidad
+                </Text>
+                <View style={styles.chipRow}>
+                  {SEVERIDADES_NOVEDAD.map((severidad) => (
+                    <Pressable
+                      key={severidad}
+                      accessibilityRole="button"
+                      onPress={() => setInitialSeveridad(severidad)}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor:
+                            initialSeveridad === severidad ? theme.brand : theme.input,
+                          borderColor:
+                            initialSeveridad === severidad ? theme.brand : theme.border,
+                        },
+                      ]}>
+                      <Text
+                        style={[
+                          styles.chipText,
+                          {
+                            color:
+                              initialSeveridad === severidad
+                                ? theme.brandText
+                                : theme.textSecondary,
+                          },
+                        ]}>
+                        {severidad}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <Text style={[styles.modalLabel, { color: theme.textSecondary }]}>
                   Descripción obligatoria
                 </Text>
                 <TextInput
@@ -1505,6 +1552,40 @@ export function AprendizDashboard() {
                           },
                         ]}>
                         {tipo}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <Text style={[styles.modalLabel, { color: theme.textSecondary }]}>
+                  Severidad
+                </Text>
+                <View style={styles.chipRow}>
+                  {SEVERIDADES_NOVEDAD.map((severidad) => (
+                    <Pressable
+                      key={severidad}
+                      accessibilityRole="button"
+                      onPress={() => setFinalSeveridad(severidad)}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor:
+                            finalSeveridad === severidad ? theme.brand : theme.input,
+                          borderColor:
+                            finalSeveridad === severidad ? theme.brand : theme.border,
+                        },
+                      ]}>
+                      <Text
+                        style={[
+                          styles.chipText,
+                          {
+                            color:
+                              finalSeveridad === severidad
+                                ? theme.brandText
+                                : theme.textSecondary,
+                          },
+                        ]}>
+                        {severidad}
                       </Text>
                     </Pressable>
                   ))}

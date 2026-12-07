@@ -3,7 +3,11 @@ import { AppError } from '../middlewares/errorHandler';
 import { claseFormacionRepository } from '../repository/clase_formacion.repository';
 import {
   ActivoParaRegistro,
+  ESTADOS_NOVEDAD,
   NovedadPuesto,
+  normalizarSeveridad,
+  normalizarEstadoNovedad,
+  normalizarTipoNovedad,
   registroUsoRepository,
 } from '../repository/registro_uso.repository';
 import { obtenerFechaHoyBogota } from '../utils/fecha';
@@ -198,6 +202,46 @@ export class RegistroUsoService {
     }
 
     throw new AppError('No tiene permisos para consultar el historial', 403);
+  }
+
+  async obtenerNovedades(id_usuario: number, rolUsuario: string) {
+    const rol = rolUsuario.trim().toLowerCase();
+    if (rol === 'administrador') {
+      return registroUsoRepository.listarNovedades();
+    }
+    if (rol === 'instructor') {
+      return registroUsoRepository.listarNovedades(id_usuario);
+    }
+    throw new AppError('No tiene permisos para consultar las novedades', 403);
+  }
+
+  async actualizarEstadoNovedad(id_novedad: number, estadoSolicitado: unknown) {
+    if (!Number.isInteger(id_novedad) || id_novedad <= 0) {
+      throw new AppError('El identificador de la novedad no es válido.', 400);
+    }
+    if (typeof estadoSolicitado !== 'string') {
+      throw new AppError('Selecciona un estado válido para la novedad.', 400);
+    }
+
+    const estado = normalizarEstadoNovedad(estadoSolicitado);
+    if (
+      !estado ||
+      !ESTADOS_NOVEDAD.includes(estado as (typeof ESTADOS_NOVEDAD)[number])
+    ) {
+      throw new AppError(
+        `El estado debe ser uno de estos valores: ${ESTADOS_NOVEDAD.join(', ')}.`,
+        400,
+      );
+    }
+
+    const actualizada = await registroUsoRepository.actualizarEstadoNovedad(
+      id_novedad,
+      estado,
+    );
+    if (!actualizada) {
+      throw new AppError('La novedad no existe.', 404);
+    }
+    return actualizada;
   }
 
   /**
@@ -435,6 +479,7 @@ export class RegistroUsoService {
       const {
         codigo_barras,
         tipo_novedad,
+        severidad,
         descripcion,
       } = item as Record<string, unknown>;
 
@@ -469,14 +514,31 @@ export class RegistroUsoService {
         );
       }
 
-      const tipoNovedad =
+      const tipoSolicitado =
         typeof tipo_novedad === 'string' && tipo_novedad.trim() !== ''
-          ? tipo_novedad.trim().slice(0, 30)
-          : 'Funcional';
+          ? tipo_novedad.trim()
+          : 'Fallo Físico';
+      const tipoNovedad = normalizarTipoNovedad(tipoSolicitado);
+      if (!tipoNovedad) {
+        throw new AppError(
+          'El tipo de novedad no es válido. Selecciona una opción de la lista.',
+          400,
+        );
+      }
+
+      const severidadSolicitada = typeof severidad === 'string' ? severidad : 'Media';
+      const severidadNormalizada = normalizarSeveridad(severidadSolicitada);
+      if (!severidadNormalizada) {
+        throw new AppError(
+          'La severidad no es válida. Selecciona una opción de la lista.',
+          400,
+        );
+      }
 
       resultado.push({
         id_activo: activo.id_activo,
         tipo_novedad: tipoNovedad,
+        severidad: severidadNormalizada,
         descripcion: descripcion.trim(),
       });
       idsReportados.add(activo.id_activo);

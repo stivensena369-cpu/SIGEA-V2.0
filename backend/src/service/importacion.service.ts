@@ -1,5 +1,6 @@
 // backend/src/service/importacion.service.ts
 import {
+  ImportacionValidationError,
   ImportacionRepository,
   InstructorListado,
   ResultadoImportacion,
@@ -7,6 +8,7 @@ import {
 } from '../repository/importacion.repository';
 
 import { prisma } from '../database/prisma';
+import { AppError } from '../middlewares/errorHandler';
 
 export interface RegistroInstructorInput {
   documento?: string;
@@ -38,9 +40,16 @@ export class ImportacionService {
       throw new Error('La lista de registros de importación es obligatoria');
     }
 
-    return prisma.$transaction(async (tx) =>
-      this.importacionRepository.ejecutarImportacion(tx, tipo, registros),
-    );
+    try {
+      return await prisma.$transaction(async (tx) =>
+        this.importacionRepository.ejecutarImportacion(tx, tipo, registros),
+      );
+    } catch (error) {
+      if (error instanceof ImportacionValidationError) {
+        throw new AppError(error.message, 400);
+      }
+      throw error;
+    }
   }
 
   /**

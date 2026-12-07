@@ -26,6 +26,7 @@ import {
   ApiError,
   getClaseActivaMobile,
   getHistorialMobile,
+  getNovedadesMobile,
 } from '@/services/api';
 import {
   etiquetaTipoActivo,
@@ -33,6 +34,7 @@ import {
   nombreCompleto,
   normalizarTipoComponente,
   type ClaseActiva,
+  type NovedadActivo,
   type RegistroUso,
   type Usuario,
 } from '@/types';
@@ -73,6 +75,9 @@ export function InstructorDashboard() {
   const [historial, setHistorial] = useState<RegistroUso[]>([]);
   const [cargandoHistorial, setCargandoHistorial] = useState(true);
   const [errorHistorial, setErrorHistorial] = useState('');
+  const [novedades, setNovedades] = useState<NovedadActivo[]>([]);
+  const [cargandoNovedades, setCargandoNovedades] = useState(true);
+  const [errorNovedades, setErrorNovedades] = useState('');
 
   const [busqueda, setBusqueda] = useState('');
   const [refrescando, setRefrescando] = useState(false);
@@ -124,21 +129,35 @@ export function InstructorDashboard() {
     }
   }, []);
 
+  const cargarNovedades = useCallback(async () => {
+    setCargandoNovedades(true);
+    setErrorNovedades('');
+    try {
+      const respuesta = await getNovedadesMobile();
+      setNovedades(respuesta.data);
+    } catch (error) {
+      setErrorNovedades(getErrorMessage(error));
+    } finally {
+      setCargandoNovedades(false);
+    }
+  }, []);
+
   useEffect(() => {
     void cargarClase();
     void cargarHistorial();
-  }, [cargarClase, cargarHistorial]);
+    void cargarNovedades();
+  }, [cargarClase, cargarHistorial, cargarNovedades]);
 
   const refrescarTodo = useCallback(async () => {
     setRefrescando(true);
 
     try {
-      await Promise.all([cargarClase(true), cargarHistorial()]);
+      await Promise.all([cargarClase(true), cargarHistorial(), cargarNovedades()]);
       avisar('success', 'Datos de la clase actualizados correctamente.');
     } finally {
       setRefrescando(false);
     }
-  }, [avisar, cargarClase, cargarHistorial]);
+  }, [avisar, cargarClase, cargarHistorial, cargarNovedades]);
 
   const aprendices = useMemo<AprendizEstado[]>(() => {
     if (!clase) return [];
@@ -791,6 +810,60 @@ export function InstructorDashboard() {
                 error={errorHistorial}
                 mostrarAprendiz
               />
+
+              <View
+                style={[
+                  styles.novedadesCard,
+                  {
+                    backgroundColor: theme.backgroundElement,
+                    borderColor: theme.border,
+                  },
+                ]}>
+                <Text style={[styles.sectionTitle, { color: theme.text }]}>
+                  Novedades reportadas en mis clases
+                </Text>
+                {errorNovedades ? (
+                  <FeedbackBanner tone="error" message={errorNovedades} />
+                ) : cargandoNovedades ? (
+                  <ActivityIndicator color={theme.brand} />
+                ) : novedades.length === 0 ? (
+                  <Text style={[styles.sectionSubtitle, { color: theme.textSecondary }]}>
+                    No hay novedades reportadas en tus clases.
+                  </Text>
+                ) : (
+                  novedades.map((novedad) => (
+                    <View
+                      key={novedad.id_novedad}
+                      style={[
+                        styles.novedadRow,
+                        { borderColor: theme.border, backgroundColor: theme.background },
+                      ]}>
+                      <Text style={[styles.novedadTitle, { color: theme.text }]}>
+                        {novedad.activo.codigo_barras} · {novedad.activo.tipo} ·{' '}
+                        {novedad.tipo_novedad ?? 'Novedad'}
+                      </Text>
+                      <Text style={[styles.novedadMeta, { color: theme.textSecondary }]}>
+                        {novedad.severidad ?? 'Sin severidad'} ·{' '}
+                        {novedad.estado_novedad ?? 'Estado no definido'} ·{' '}
+                        {novedad.usuario.nombres} {novedad.usuario.apellidos} (
+                        {novedad.rol_reportante ?? 'Sin rol'})
+                      </Text>
+                      <Text style={[styles.novedadMeta, { color: theme.textSecondary }]}>
+                        Ficha {novedad.clase_formacion?.ficha.codigo ?? 'N/D'} ·{' '}
+                        {novedad.clase_formacion?.ambiente.nombre ?? 'Ambiente N/D'}
+                      </Text>
+                      <Text style={[styles.novedadMeta, { color: theme.textSecondary }]}>
+                        {novedad.descripcion}
+                      </Text>
+                      {novedad.fecha_reporte ? (
+                        <Text style={[styles.novedadMeta, { color: theme.textMuted }]}>
+                          {formatearFechaHora(novedad.fecha_reporte)}
+                        </Text>
+                      ) : null}
+                    </View>
+                  ))
+                )}
+              </View>
             </View>
           )}
         </View>
@@ -923,6 +996,27 @@ const styles = StyleSheet.create({
   },
   section: {
     gap: Spacing.three,
+  },
+  novedadesCard: {
+    borderWidth: 1,
+    borderRadius: Spacing.four,
+    padding: Spacing.three,
+    gap: Spacing.two,
+  },
+  novedadRow: {
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: Spacing.two,
+    gap: 4,
+  },
+  novedadTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  novedadMeta: {
+    fontSize: 10,
+    lineHeight: 15,
+    fontWeight: '500',
   },
   rosterCard: {
     borderWidth: 1,

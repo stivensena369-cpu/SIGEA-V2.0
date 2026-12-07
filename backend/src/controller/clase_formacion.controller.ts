@@ -1,6 +1,6 @@
 // backend/src/controller/clase_formacion.controller.ts
 import { Request, Response } from 'express';
-import { AppError } from '../middlewares/errorHandler';
+import { responderErrorControlador } from '../middlewares/errorHandler';
 import { claseFormacionService } from '../service/clase_formacion.service';
 
 export class ClaseFormacionController {
@@ -24,12 +24,12 @@ export class ClaseFormacionController {
         success: true,
         data: clase
       });
-    } catch (error: any) {
-      const statusCode = error instanceof AppError ? error.statusCode : 500;
-      return res.status(statusCode).json({
-        success: false,
-        message: error.message || 'Error al obtener la clase activa'
-      });
+    } catch (error) {
+      return responderErrorControlador(
+        res,
+        error,
+        'No fue posible obtener la clase activa.',
+      );
     }
   }
 
@@ -42,11 +42,13 @@ export class ClaseFormacionController {
         message: 'Clase de formación registrada exitosamente',
         data: nuevaClase
       });
-    } catch (error: any) {
-      return res.status(400).json({
-        success: false,
-        message: error.message || 'Error al registrar la clase de formación'
-      });
+    } catch (error) {
+      return responderErrorControlador(
+        res,
+        error,
+        'No fue posible registrar la clase de formación.',
+        400,
+      );
     }
   }
 
@@ -58,11 +60,12 @@ export class ClaseFormacionController {
         success: true,
         data: clases
       });
-    } catch (error: any) {
-      return res.status(500).json({
-        success: false,
-        message: error.message || 'Error al obtener las clases de formación'
-      });
+    } catch (error) {
+      return responderErrorControlador(
+        res,
+        error,
+        'No fue posible obtener las clases de formación.',
+      );
     }
   }
 
@@ -75,11 +78,8 @@ export class ClaseFormacionController {
         success: true,
         data: clase
       });
-    } catch (error: any) {
-      return res.status(404).json({
-        success: false,
-        message: error.message
-      });
+    } catch (error) {
+      return responderErrorControlador(res, error, 'No se encontró la clase.', 404);
     }
   }
 
@@ -93,11 +93,13 @@ export class ClaseFormacionController {
         message: 'Clase de formación actualizada exitosamente',
         data: claseActualizada
       });
-    } catch (error: any) {
-      return res.status(400).json({
-        success: false,
-        message: error.message
-      });
+    } catch (error) {
+      return responderErrorControlador(
+        res,
+        error,
+        'No fue posible actualizar la clase de formación.',
+        400,
+      );
     }
   }
 
@@ -110,11 +112,8 @@ export class ClaseFormacionController {
         success: true,
         message: 'Clase de formación eliminada exitosamente'
       });
-    } catch (error: any) {
-      return res.status(404).json({
-        success: false,
-        message: error.message
-      });
+    } catch (error) {
+      return responderErrorControlador(res, error, 'No se encontró la clase.', 404);
     }
   }
 }
