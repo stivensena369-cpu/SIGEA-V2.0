@@ -340,7 +340,7 @@ export const AdminDashboard: React.FC = () => {
               Panel de control institucional
             </h2>
             <p className="text-xs text-white/70 mt-1">
-              Cifras, historial y trazabilidad consultados en tiempo real desde PostgreSQL.
+              SIGEA · Gestión Institucional
             </p>
           </div>
 

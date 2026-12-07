@@ -286,7 +286,7 @@ export class ImportacionRepository {
   // IMPORTACION DE PROGRAMACION (CLASE DE FORMACION)
   // ==========================================
 
-  private async importarProgramacion(
+private async importarProgramacion(
     tx: Prisma.TransactionClient,
     registros: Record<string, any>[],
   ): Promise<ResultadoImportacion> {
@@ -298,33 +298,59 @@ export class ImportacionRepository {
       const fila = indice + 1;
 
       const fichaCodigo = valorCampo(registro, ['ficha', 'Ficha', 'codigo_ficha', 'Codigo Ficha']);
-      const instructorDocumento = valorCampo(registro, ['documento_instructor', 'instructor_documento', 'instructor', 'documentoInstructor', 'Documento Instructor']);
-      const ambienteCodigo = valorCampo(registro, ['ambiente', 'codigo_ambiente', 'ambiente_codigo', 'Ambiente']);
-      const fecha = new Date(valorCampo(registro, ['fecha', 'fecha_clase', 'Fecha']));
-      const horaInicio = valorCampo(registro, ['hora_inicio', 'horaInicio', 'Hora Inicio']);
-      const horaFin = valorCampo(registro, ['hora_fin', 'horaFin', 'Hora Fin']);
+      const instructorDocumento = valorCampo(
+        registro,
+        ['documento_instructor', 'instructor_documento', 'instructor', 'documentoInstructor', 'Documento Instructor'],
+      );
+      const ambienteCodigo = valorCampo(
+        registro,
+        ['ambiente', 'codigo_ambiente', 'ambiente_codigo', 'Ambiente'],
+      );
 
       if (!fichaCodigo || !instructorDocumento || !ambienteCodigo) {
         throw new Error(`Fila ${fila}: Faltan los campos de ficha, instructor o ambiente`);
       }
 
-      const ficha = await tx.ficha.findUnique({ where: { codigo: fichaCodigo } });
+      // Verificar que la ficha exista en PostgreSQL
+      let ficha = await tx.ficha.findUnique({ where: { codigo: fichaCodigo } });
       if (!ficha) {
-        throw new Error(`Fila ${fila}: La ficha con codigo ${fichaCodigo} no existe`);
+        throw new Error(`La ficha [${fichaCodigo}] no está registrada. Impórtala primero en el Paso 2.`);
       }
 
-      const instructor = await tx.usuario.findUnique({ where: { documento: instructorDocumento } });
+      // Verificar que el instructor exista en usuario con rol instructor
+      const instructor = await tx.usuario.findUnique({
+        where: { documento: instructorDocumento },
+        select: { id_usuario: true, rol: true },
+      });
       if (!instructor) {
-        throw new Error(`Fila ${fila}: El instructor con documento ${instructorDocumento} no existe`);
+        throw new Error(`El instructor con documento [${instructorDocumento}] no está registrado. Créalo primero en la pestaña Instructores.`);
+      }
+      if (instructor.rol !== 'instructor') {
+        throw new Error(`El documento [${instructorDocumento}] no tiene rol de instructor.`);
       }
 
-      const ambiente = await tx.ambiente.findUnique({ where: { codigo: ambienteCodigo } });
-      if (!ambiente) {
-        throw new Error(`Fila ${fila}: El ambiente con codigo ${ambienteCodigo} no existe`);
-      }
+      // Buscar o crear el ambiente automáticamente (upsert por codigo)
+      const ambiente = await tx.ambiente.upsert({
+        where: { codigo: ambienteCodigo },
+        create: {
+          codigo: ambienteCodigo,
+          nombre: ambienteCodigo,
+          tipo: 'Laboratorio',
+          capacidad: 30,
+          sede: {},
+        },
+        update: {
+          nombre: ambienteCodigo,
+        },
+      });
+
+      // Determinar el estado: 'En Curso' si es la clase de hoy, sino 'Programada'
+      const fecha = new Date(valorCampo(registro, ['fecha', 'fecha_clase', 'Fecha']));
+      const horaInicio = valorCampo(registro, ['hora_inicio', 'horaInicio', 'Hora Inicio']);
+      const horaFin = valorCampo(registro, ['hora_fin', 'horaFin', 'Hora Fin']);
 
       if (Number.isNaN(fecha.getTime())) {
-        throw new Error(`Fila ${fila}: La fecha ${valorCampo(registro, ['fecha', 'fecha_clase', 'Fecha'])} no es valida`);
+        throw new Error(`Fila ${fila}: La fecha no es válida`);
       }
 
       if (!horaInicio || !horaFin) {
@@ -333,16 +359,54 @@ export class ImportacionRepository {
 
       const estado = this.esClaseDeHoy(fecha) ? 'En Curso' : 'Programada';
 
-      await tx.clase_formacion.create({
-        data: {
-          fecha,
-          hora_inicio: new Date(`1970-01-01T${horaInicio.padStart(5, '0')}:00.000Z`),
-          hora_fin: new Date(`1970-01-01T${horaFin.padStart(5, '0')}:00.000Z`),
-          estado,
-          generada_automaticamente: true,
-          id_instructor: instructor.id_usuario,
+      // Crear o actualizar la clase_formacion conectando todos los elementos
+      // Usamos un enfoque: intentar crear, si ya existe actualizar
+      const claseExistente = await tx.clase_formacion.findFirst({
+        where: {
           id_ficha: ficha.id_ficha,
-          id_ambiente: ambiente.id_ambiente,
+          id_instructor: instructor.id_usuario,
+          fecha: fecha,
+        },
+      });
+
+      if (claseExistente) {
+        // Actualizar clase existente
+        await tx.clase_formacion.update({
+          where: { id_clase: claseExistente.id_clase },
+          data: {
+            fecha,
+            hora_inicio: new Date(`1970-01-01T${horaInicio.padStart(5, '0')}:00.000Z`),
+            hora_fin: new Date(`1970-01-01T${horaFin.padStart(5, '0')}:00.000Z`),
+            estado,
+            id_ambiente: ambiente.id_ambiente,
+          },
+        });
+      } else {
+        // Crear nueva clase
+        await tx.clase_formacion.create({
+          data: {
+            fecha,
+            hora_inicio: new Date(`1970-01-01T${horaInicio.padStart(5, '0')}:00.000Z`),
+            hora_fin: new Date(`1970-01-01T${horaFin.padStart(5, '0')}:00.000Z`),
+            estado,
+            generada_automaticamente: false,
+            id_instructor: instructor.id_usuario,
+            id_ficha: ficha.id_ficha,
+            id_ambiente: ambiente.id_ambiente,
+          },
+        });
+      }
+
+      // Vincular al instructor con la ficha en usuario_ficha si aún no está asociado
+      await tx.usuario_ficha.upsert({
+        where: { id_usuario_id_ficha: { id_usuario: instructor.id_usuario, id_ficha: ficha.id_ficha } },
+        create: {
+          id_usuario: instructor.id_usuario,
+          id_ficha: ficha.id_ficha,
+          codigo: fichaCodigo,
+        },
+        update: {
+          codigo: fichaCodigo,
         },
       });
 
@@ -452,7 +516,7 @@ export class ImportacionRepository {
 
     const codigoFinal = (codigoLimpio || this.generarCodigoPrograma(nombreLimpio)).slice(0, 50);
     const duracion =
-      Number.isFinite(duracionHoras) && duracionHoras > 0 ? Math.round(duracionHoras) : 0;
+      Number.isFinite(duracionHoras) && duracionHoras > 0 ? Math.round(duracionHoras) : 2200;
 
     const programa = await tx.programa_formacion.upsert({
       where: { codigo: codigoFinal },

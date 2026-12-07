@@ -1005,31 +1005,6 @@ export function AprendizDashboard() {
                         <Pressable
                           accessibilityRole="button"
                           disabled={finalizando}
-                          onPress={() => void recargar()}
-                          style={[
-                            styles.secondaryButton,
-                            {
-                              backgroundColor: theme.backgroundElement,
-                              borderColor: theme.borderStrong,
-                            },
-                          ]}>
-                          <Ionicons
-                            name="refresh"
-                            size={14}
-                            color={theme.slate700}
-                          />
-                          <Text
-                            style={[
-                              styles.secondaryButtonText,
-                              { color: theme.slate700 },
-                            ]}>
-                            Refrescar puesto
-                          </Text>
-                        </Pressable>
-
-                        <Pressable
-                          accessibilityRole="button"
-                          disabled={finalizando}
                           onPress={abrirReporteFinal}
                           style={[
                             styles.primaryButton,

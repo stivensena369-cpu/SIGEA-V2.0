@@ -56,7 +56,17 @@ type FilaPlantilla = Record<string, string>;
 
 const ENCABEZADOS: Record<TipoPlantilla, string[]> = {
   activos: ['Placa', 'Desc.', 'Atributos'],
-  programacion: ['ficha', 'documento_instructor', 'ambiente', 'fecha', 'hora_inicio', 'hora_fin', 'jornada'],
+  programacion: [
+    'ficha',
+    'documento_instructor',
+    'nombre_instructor',
+    'ambiente',
+    'jornada',
+    'fecha',
+    'hora_inicio',
+    'hora_fin',
+    'competencia',
+  ],
 };
 
 const FILAS_EJEMPLO: Record<TipoPlantilla, (string | number)[][]> = {
@@ -65,8 +75,8 @@ const FILAS_EJEMPLO: Record<TipoPlantilla, (string | number)[][]> = {
     ['EJEMPLO-0002', 'Teclado Lenovo ThinkPad (EJEMPLO)', 'SERIAL-EJEMPLO-0002'],
   ],
   programacion: [
-    ['FICHA-EJEMPLO', 'DOCUMENTO-EJEMPLO', 'AMBIENTE-EJEMPLO', '2026-12-07', '08:00', '10:00', 'Mañana'],
-    ['FICHA-EJEMPLO', 'DOCUMENTO-EJEMPLO', 'AMBIENTE-EJEMPLO', '2026-12-08', '14:00', '16:00', 'Tarde'],
+    ['FICHA-EJEMPLO', 'DOCUMENTO-EJEMPLO', 'Carlos Instructor', 'AMBIENTE-EJEMPLO', 'Mañana', '2026-12-07', '08:00', '10:00', ''],
+    ['FICHA-EJEMPLO', 'DOCUMENTO-EJEMPLO', 'Carlos Instructor', 'AMBIENTE-EJEMPLO', 'Tarde', '2026-12-08', '14:00', '16:00', 'Competencia de ejemplo'],
   ],
 };
 
@@ -424,11 +434,13 @@ function aRegistroProgramacion(fila: FilaPlantilla) {
       fila,
       ['documento_instructor', 'instructor_documento', 'instructor', 'documentoInstructor', 'Documento Instructor', 'Instructor'],
     ),
+    nombre_instructor: valorCelda(fila, ['nombre_instructor', 'instructor_nombre', 'instructorNombre', 'Instructor Nombre']),
     ambiente: valorCelda(fila, ['ambiente', 'Ambiente', 'codigo_ambiente', 'Codigo Ambiente', 'Código Ambiente']),
+    jornada: valorCelda(fila, ['jornada', 'Jornada']),
     fecha: valorCelda(fila, ['fecha', 'Fecha', 'fecha_clase']),
     hora_inicio: valorCelda(fila, ['hora_inicio', 'horaInicio', 'Hora Inicio']),
     hora_fin: valorCelda(fila, ['hora_fin', 'horaFin', 'Hora Fin']),
-    jornada: valorCelda(fila, ['jornada', 'Jornada']),
+    competencia: valorCelda(fila, ['competencia', 'competencia_descripcion', 'Competencia', 'Resultado Aprendizaje']),
   };
 }
 

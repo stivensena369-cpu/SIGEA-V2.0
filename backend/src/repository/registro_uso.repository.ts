@@ -3,6 +3,22 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../database/prisma';
 import { usuarioPublicoSelect } from '../utils/prisma-selects';
 
+// Valid types for novedad_activo CHECK constraint (must match pg constraints)
+export const TIPOS_NOVEDAD = ['Funcional', 'Físico', 'Eléctrico', 'Otro'];
+
+// Valid states for novedad_activo
+export const ESTADOS_NOVEDAD = ['Abierta', 'Con novedad', 'Resuelta'];
+
+/** Validates that a tipo_novedad value is allowed */
+function validarTipoNovedad(tipo: string): boolean {
+  return TIPOS_NOVEDAD.includes(tipo);
+}
+
+/** Validates that an estado_novedad value is allowed */
+function validarEstadoNovedad(estado: string): boolean {
+  return ESTADOS_NOVEDAD.includes(estado);
+}
+
 // Relaciones comunes para devolver un registro de uso completo y seguro.
 const registroUsoInclude = {
   usuario: {
@@ -179,11 +195,21 @@ export class RegistroUsoRepository {
 
       // Reporte de estado inicial: novedad declarada por el aprendiz al abrir.
       if (novedades.length > 0) {
+        // Validar tipos de novedad antes de crear registros
+        const tiposInvalidos = novedades.filter(
+          (n) => !validarTipoNovedad(n.tipo_novedad)
+        );
+        if (tiposInvalidos.length > 0) {
+          throw new Error(
+            `Tipo de novedad inválido: ${tiposInvalidos[0].tipo_novedad}. Use uno de: ${TIPOS_NOVEDAD.join(', ')}`
+          );
+        }
+
         await tx.novedad_activo.createMany({
           data: novedades.map((novedad) => ({
             id_activo: novedad.id_activo,
             reportado_por: data.id_usuario,
-            rol_reportante: 'aprendiz',
+            rol_reportante: 'Aprendiz',
             id_clase: data.id_clase,
             tipo_novedad: novedad.tipo_novedad,
             descripcion: novedad.descripcion,
@@ -282,11 +308,21 @@ export class RegistroUsoRepository {
       }
 
       if (novedades.length > 0) {
+        // Validar tipos de novedad antes de crear registros
+        const tiposInvalidos = novedades.filter(
+          (n) => !validarTipoNovedad(n.tipo_novedad)
+        );
+        if (tiposInvalidos.length > 0) {
+          throw new Error(
+            `Tipo de novedad inválido: ${tiposInvalidos[0].tipo_novedad}. Use uno de: ${TIPOS_NOVEDAD.join(', ')}`
+          );
+        }
+
         await tx.novedad_activo.createMany({
           data: novedades.map((novedad) => ({
             id_activo: novedad.id_activo,
             reportado_por: registroAbierto.id_usuario,
-            rol_reportante: 'aprendiz',
+            rol_reportante: 'Aprendiz',
             id_clase: registroAbierto.id_clase,
             tipo_novedad: novedad.tipo_novedad,
             descripcion: novedad.descripcion,
